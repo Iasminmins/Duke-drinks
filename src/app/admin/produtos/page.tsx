@@ -434,7 +434,7 @@ function ProdutoForm({
               <div className="flex gap-2"><Input id="p-ean" value={f.codigoBarras ?? ""} onChange={(e) => set("codigoBarras", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} /><Button type="button" variant="secondary" loading={gerarCodigo.isPending} disabled={!!f.codigoBarras} onClick={() => gerarCodigo.mutate()}>Gerar</Button></div>
               {f.codigoBarras && <div className="mt-3 max-w-sm rounded-lg border border-line bg-white p-3"><CodigoBarras valor={f.codigoBarras} className="h-12 w-full" /><p className="mt-1 text-center font-mono text-xs text-black">{f.codigoBarras}</p></div>}
             </Field>
-            <Field label="Unidade de venda" htmlFor="p-unidade" dica="Para carne vendida no peso, use kg. O preço será por quilo e o caixa aceitará frações, como 0,650 kg.">
+            <Field label="Unidade de venda" htmlFor="p-unidade" dica="A quantidade no caixa e no estoque será contada nesta unidade. Use un para itens avulsos ou kg para venda por peso (aceita frações, como 0,650 kg). Se vender por caixa, informe caixa.">
               <Input id="p-unidade" value={f.unidade ?? "un"} maxLength={6} onChange={(e) => set("unidade", e.target.value)} />
             </Field>
             <label className="flex items-center justify-between rounded-lg border border-line p-3 text-sm sm:col-span-2">
