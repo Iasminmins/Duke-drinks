@@ -127,6 +127,19 @@ export function restaurarComandaHistorico(ctx: Ctx, comandaId: string): Promise<
   return arquivarOuRestaurarHistorico(ctx, comandaId, true);
 }
 
+/** Apaga permanentemente uma comanda encerrada e os seus pedidos e pagamentos vinculados. */
+export async function excluirComandaHistoricoPermanentemente(ctx: Ctx, comandaId: string): Promise<void> {
+  exigir(ctx, "admin");
+  await tx(async (c) => {
+    const cm = await um<{ id: string; status: string }>(`select id, status from comandas where id=$1 for update`, [String(comandaId)], c);
+    if (!cm) throw new ServiceError("Comanda não encontrada", "NAO_ENCONTRADO");
+    if (!["fechada", "cancelada"].includes(cm.status)) throw new ServiceError("Só é possível excluir permanentemente comandas encerradas", "CONFLITO");
+    await c.query(`delete from pagamentos where comanda_id=$1`, [cm.id]);
+    await c.query(`delete from pedidos where comanda_id=$1`, [cm.id]);
+    await c.query(`delete from comandas where id=$1`, [cm.id]);
+  });
+}
+
 /** Fecha uma comanda cujo total foi coberto integralmente por desconto, sem inventar pagamento de R$ 0,00. */
 export async function fecharComandaComDescontoTotal(ctx: Ctx, comandaId: string, observacao: string): Promise<void> {
   const sessao = exigir(ctx, "caixa", "garcom");

@@ -16,7 +16,7 @@ Deixar o histórico de comandas mais fácil de consultar e corrigir, permitir de
 1. **Desconto no fechamento e histórico corrigível (selecionada):** aplicar o desconto atomicamente junto ao pagamento, antes de fechar. Depois, permitir corrigir cliente e observação; preservar itens e pagamentos.
 2. **Editar descontos após fechar:** exigir ajuste financeiro e conciliação de pagamentos/caixa. Essa opção amplia o risco de divergência nos registros do caixa.
 
-O arquivamento será recuperável: registros arquivados saem da lista padrão e podem ser consultados e restaurados. Não haverá exclusão física de comandas, itens ou pagamentos.
+O arquivamento é recuperável: registros arquivados saem da lista padrão e podem ser consultados e restaurados. Administradores também podem escolher exclusão permanente, após confirmação destacada; ela apaga a comanda, seus itens e pagamentos vinculados e altera os relatórios do caixa. Produtos do cardápio e outras comandas não são apagados.
 
 ## Comportamento
 
@@ -24,6 +24,7 @@ O arquivamento será recuperável: registros arquivados saem da lista padrão e 
 - Ao registrar pagamento no fechamento, a equipe pode informar desconto em reais e observação. O servidor valida e grava ambos na mesma transação que registra o pagamento; o desconto não pode reduzir o total abaixo do já pago. A observação de fechamento é salva quando a comanda realmente fecha.
 - Na consulta de uma comanda fechada ou cancelada, caixa/admin podem editar nome, celular e observação. Itens, pagamentos e desconto ficam bloqueados depois do fechamento.
 - Caixa/admin podem arquivar comandas fechadas ou canceladas e restaurá-las pela lista de arquivadas.
+- Administradores podem escolher excluir permanentemente uma comanda encerrada; o servidor remove os pagamentos e pedidos vinculados na mesma transação e mantém intactos os produtos.
 - Registros existentes recebem valores padrão vazios/nulos nas novas colunas; nenhum item, pagamento, comanda ou produto será regravado pela migração.
 
 ## Dados e segurança

@@ -11,7 +11,7 @@ import { SkeletonLista } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ComandaDetalhe } from "@/components/caixa/comanda-detalhe";
-import { arquivarComandaHistorico, historicoComandas, restaurarComandaHistorico, type FiltroHistorico } from "@/services/comandas.service";
+import { arquivarComandaHistorico, excluirComandaHistoricoPermanentemente, historicoComandas, restaurarComandaHistorico, type FiltroHistorico } from "@/services/comandas.service";
 import { listarUsuarios } from "@/services/usuarios.service";
 import { getEstabelecimento } from "@/services/config.service";
 import { FORMA_LABEL, FORMAS } from "@/lib/labels";
@@ -19,14 +19,17 @@ import { formatBRL, formatDataHora } from "@/lib/format";
 import { dataISOEmFuso, deslocarDataISO } from "@/lib/data";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/errors";
+import { useSession } from "@/stores/session";
 
 const hojeISO = () => dataISOEmFuso();
 const diasAtras = (n: number) => deslocarDataISO(hojeISO(), -n);
 
 export default function HistoricoPage() {
+  const podeExcluirPermanentemente = useSession((s) => s.usuario?.papel === "admin");
   const [f, setF] = useState<FiltroHistorico>({ de: diasAtras(6), ate: hojeISO() });
   const [aberta, setAberta] = useState<string | null>(null);
-  const [confirmarArquivamento, setConfirmarArquivamento] = useState(false);
+  const [escolherRemocao, setEscolherRemocao] = useState(false);
+  const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ["historico", f], queryFn: () => historicoComandas(f) });
   const usuariosQ = useQuery({ queryKey: ["usuarios"], queryFn: listarUsuarios });
@@ -60,12 +63,17 @@ export default function HistoricoPage() {
   const atual = q.data?.find((c) => c.id === aberta);
   const arquivar = useMutation({
     mutationFn: () => arquivarComandaHistorico(aberta!),
-    onSuccess: async () => { setAberta(null); setConfirmarArquivamento(false); await queryClient.invalidateQueries({ queryKey: ["historico"] }); toast.success("Comanda arquivada; você pode restaurá-la depois"); },
+    onSuccess: async () => { setAberta(null); setEscolherRemocao(false); await queryClient.invalidateQueries({ queryKey: ["historico"] }); toast.success("Comanda arquivada; você pode restaurá-la depois"); },
     onError: (e) => toast.error(mensagemErro(e)),
   });
   const restaurar = useMutation({
     mutationFn: () => restaurarComandaHistorico(aberta!),
     onSuccess: async () => { setAberta(null); await queryClient.invalidateQueries({ queryKey: ["historico"] }); toast.success("Comanda restaurada ao histórico"); },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+  const excluirPermanentemente = useMutation({
+    mutationFn: () => excluirComandaHistoricoPermanentemente(aberta!),
+    onSuccess: async () => { setAberta(null); setConfirmarExclusao(false); await queryClient.invalidateQueries({ queryKey: ["historico"] }); toast.success("Comanda, itens e pagamentos foram excluídos permanentemente"); },
     onError: (e) => toast.error(mensagemErro(e)),
   });
 
@@ -192,10 +200,10 @@ export default function HistoricoPage() {
         </>
       )}
 
-      <Dialog open={!!atual} onClose={() => setAberta(null)} titulo={`Comanda ${atual?.numero ?? ""}`} largura="xl" esconderTitulo rodape={atual && <div className="flex justify-end gap-2">
+      <Dialog open={!!atual && !escolherRemocao && !confirmarExclusao} onClose={() => setAberta(null)} titulo={`Comanda ${atual?.numero ?? ""}`} largura="xl" esconderTitulo rodape={atual && <div className="flex justify-end gap-2">
         {atual.arquivadaEm
-          ? <Button variant="secondary" loading={restaurar.isPending} onClick={() => restaurar.mutate()}>Restaurar ao histórico</Button>
-          : <Button variant="danger" onClick={() => setConfirmarArquivamento(true)}>Arquivar comanda</Button>}
+          ? <><Button variant="secondary" loading={restaurar.isPending} onClick={() => restaurar.mutate()}>Restaurar ao histórico</Button>{podeExcluirPermanentemente && <Button variant="danger" onClick={() => setConfirmarExclusao(true)}>Excluir permanentemente</Button>}</>
+          : <Button variant="danger" onClick={() => setEscolherRemocao(true)}>Excluir comanda</Button>}
         <Button variant="secondary" onClick={() => setAberta(null)}>Fechar</Button>
       </div>}>
         {atual && (
@@ -204,15 +212,24 @@ export default function HistoricoPage() {
           </div>
         )}
       </Dialog>
+      <Dialog
+        open={escolherRemocao}
+        onClose={() => setEscolherRemocao(false)}
+        titulo={`Como deseja remover a comanda ${atual?.numero ?? ""}?`}
+        descricao={podeExcluirPermanentemente ? "Arquivar tira do histórico padrão e permite restaurar. Excluir permanentemente apaga a comanda e seus pagamentos dos relatórios." : "Arquivar tira do histórico padrão e permite restaurar a comanda mais tarde."}
+        rodape={<div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" loading={arquivar.isPending} onClick={() => arquivar.mutate()}>Arquivar · permitir restaurar</Button>{podeExcluirPermanentemente && <Button variant="danger" disabled={arquivar.isPending} onClick={() => { setEscolherRemocao(false); setConfirmarExclusao(true); }}>Excluir permanentemente</Button>}</div>}
+      >
+        {podeExcluirPermanentemente && <p className="text-sm text-muted">A exclusão permanente também remove todos os itens e pagamentos desta comanda. Essa ação não pode ser desfeita e altera os totais dos relatórios e do caixa.</p>}
+      </Dialog>
       <ConfirmDialog
-        open={confirmarArquivamento}
-        onClose={() => setConfirmarArquivamento(false)}
-        onConfirm={() => arquivar.mutate()}
-        loading={arquivar.isPending}
+        open={confirmarExclusao}
+        onClose={() => setConfirmarExclusao(false)}
+        onConfirm={() => excluirPermanentemente.mutate()}
+        loading={excluirPermanentemente.isPending}
         perigo
-        titulo={`Arquivar comanda ${atual?.numero ?? ""}?`}
-        descricao="Ela sai do histórico normal, mas fica guardada e pode ser restaurada na opção Arquivadas."
-        confirmar="Arquivar comanda"
+        titulo={`Excluir comanda ${atual?.numero ?? ""} permanentemente?`}
+        descricao="A comanda, os itens e os pagamentos serão apagados. Produtos do cardápio não serão removidos. Esta ação é irreversível."
+        confirmar="Excluir permanentemente"
       />
     </div>
   );

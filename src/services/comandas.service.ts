@@ -37,6 +37,10 @@ export function restaurarComandaHistorico(id: string): Promise<void> {
   return rpc("restaurarComandaHistorico", id);
 }
 
+export function excluirComandaHistoricoPermanentemente(id: string): Promise<void> {
+  return rpc("excluirComandaHistoricoPermanentemente", id);
+}
+
 export function fecharComandaComDescontoTotal(id: string, observacao: string): Promise<void> {
   return rpc("fecharComandaComDescontoTotal", id, observacao);
 }
