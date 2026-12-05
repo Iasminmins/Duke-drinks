@@ -319,6 +319,7 @@ function ProdutoForm({
 }) {
   const [f, setF] = useState<Form>(inicial);
   const [erros, setErros] = useState<Record<string, string>>({});
+  const [entradaEstoque, setEntradaEstoque] = useState("");
   const qc = useQueryClient();
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const gerarCodigo = useMutation({
@@ -329,13 +330,15 @@ function ProdutoForm({
 
   const salvar = useMutation({
     mutationFn: () => {
-      if (deliveryAtivo) return salvarProduto(f);
-      const { precoDelivery: _precoDelivery, ...dadosSemDelivery } = f;
+      const entrada = entradaEstoque.trim() ? Number(entradaEstoque.replace(",", ".")) : 0;
+      const dadosComEntrada = entrada > 0 ? { ...f, entradaEstoque: entrada } : f;
+      if (deliveryAtivo) return salvarProduto(dadosComEntrada);
+      const { precoDelivery: _precoDelivery, ...dadosSemDelivery } = dadosComEntrada;
       return salvarProduto(dadosSemDelivery);
     },
     onSuccess: () => {
-      toast.success(f.id ? "Produto atualizado" : "Produto criado");
-      void Promise.all([qc.invalidateQueries({ queryKey: ["cardapio-admin"] }), qc.invalidateQueries({ queryKey: ["cardapio-publico"] }), qc.invalidateQueries({ queryKey: ["produtos-balcao"] })]);
+      toast.success(f.id ? (entradaEstoque.trim() && Number(entradaEstoque.replace(",", ".")) > 0 ? "Produto atualizado e entrada de estoque registrada" : "Produto atualizado") : "Produto criado");
+      void Promise.all([qc.invalidateQueries({ queryKey: ["cardapio-admin"] }), qc.invalidateQueries({ queryKey: ["cardapio-publico"] }), qc.invalidateQueries({ queryKey: ["produtos-balcao"] }), qc.invalidateQueries({ queryKey: ["estoque"] }), qc.invalidateQueries({ queryKey: ["movimentos-estoque"] })]);
       onClose();
     },
     onError: (e) => toast.error(mensagemErro(e)),
@@ -345,6 +348,15 @@ function ProdutoForm({
     const r = schema.safeParse(f);
     if (!r.success) {
       setErros(Object.fromEntries(r.error.issues.map((i) => [String(i.path[0]), i.message])));
+      return;
+    }
+    const entrada = entradaEstoque.trim() ? Number(entradaEstoque.replace(",", ".")) : 0;
+    if (!Number.isFinite(entrada) || entrada < 0 || entrada > 1_000_000) {
+      setErros({ entradaEstoque: "Informe uma quantidade válida (até 1.000.000)." });
+      return;
+    }
+    if (entrada > 0 && !f.controlaEstoque) {
+      setErros({ entradaEstoque: "Ative o controle de estoque para registrar uma entrada." });
       return;
     }
     setErros({});
@@ -426,12 +438,15 @@ function ProdutoForm({
               <Input id="p-unidade" value={f.unidade ?? "un"} maxLength={6} onChange={(e) => set("unidade", e.target.value)} />
             </Field>
             <label className="flex items-center justify-between rounded-lg border border-line p-3 text-sm sm:col-span-2">
-              Controlar saldo deste produto <Switch checked={!!f.controlaEstoque} onChange={(v) => set("controlaEstoque", v)} />
+              Controlar saldo deste produto <Switch checked={!!f.controlaEstoque} onChange={(v) => { set("controlaEstoque", v); if (!v) setEntradaEstoque(""); }} />
             </label>
             {f.controlaEstoque && <>
               <Field label={f.id ? "Saldo atual" : "Saldo inicial"} htmlFor="p-saldo" dica={f.id ? "Altere o saldo na tela de Estoque para manter o histórico." : "Este saldo será registrado como entrada inicial."}>
                 <Input id="p-saldo" type="number" min={0} step="0.001" value={f.estoque ?? 0} disabled={!!f.id} onChange={(e) => set("estoque", Number(e.target.value))} />
               </Field>
+              {f.id && <Field label="Adicionar quantidade recebida" htmlFor="p-entrada-estoque" erro={erros.entradaEstoque} dica={`Informe o total na unidade cadastrada (${f.unidade || "un"}); por exemplo, 24 un para duas caixas com 12.`}>
+                <Input id="p-entrada-estoque" type="text" inputMode="decimal" placeholder="0" value={entradaEstoque} onChange={(e) => setEntradaEstoque(e.target.value.replace(/[^0-9,.]/g, ""))} />
+              </Field>}
               <Field label="Avisar quando chegar a" htmlFor="p-minimo">
                 <Input id="p-minimo" type="number" min={0} step="0.001" value={f.estoqueMinimo ?? 0} onChange={(e) => set("estoqueMinimo", Number(e.target.value))} />
               </Field>

@@ -55,7 +55,7 @@ async function produtoPorId(c: Q, id: string) {
 }
 
 // ------------------------------------------------------------------ produtos
-export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> {
+export async function salvarProduto(ctx: Ctx, dados: Produto & { entradaEstoque?: number }): Promise<Produto> {
   const sessao = exigir(ctx, "admin");
   const podeSalvarPrecoDelivery = await deliveryAtivo();
   const nome = String(dados?.nome ?? "").trim();
@@ -75,7 +75,9 @@ export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> 
     return n;
   };
   const estoque = quantidade(dados.estoque, "Estoque");
+  const entradaEstoque = quantidade(dados.entradaEstoque, "Quantidade recebida");
   const estoqueMinimo = quantidade(dados.estoqueMinimo, "Estoque mínimo");
+  if (entradaEstoque > 0 && (!dados.id || !dados.controlaEstoque)) throw new ServiceError("Ative o controle de estoque para registrar uma entrada recebida");
   const unidade = String(dados.unidade ?? "un").trim().toLowerCase().slice(0, 6) || "un";
 
   try {
@@ -94,6 +96,14 @@ export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> 
           c,
         );
         if (!r) throw new ServiceError("Produto não encontrado", "NAO_ENCONTRADO");
+        if (entradaEstoque > 0) {
+          await c.query(`update produtos set estoque=estoque+$2 where id=$1`, [id, entradaEstoque]);
+          await c.query(
+            `insert into movimentos_estoque (produto_id, usuario_id, tipo, motivo, quantidade, observacao)
+             values ($1,$2,'entrada','compra',$3,'Reposição registrada pelo cadastro do produto')`,
+            [id, sessao.uid, entradaEstoque],
+          );
+        }
       } else {
         const r = await um<{ id: string }>(
           `insert into produtos (nome, descricao, preco, categoria_id, setor_id, imagem_url, esgotado, ativo, destaque,

@@ -206,7 +206,10 @@ export async function maisVendidosDelivery(ctx: Ctx, de?: string, ate?: string):
 
 export async function criarPedido(ctx: Ctx, dados: NovoPedido): Promise<Pedido> {
   const origem = dados?.origem === "garcom" ? "garcom" : "cliente";
-  if (origem === "garcom") exigir(ctx, "garcom", "caixa");
+  if (origem === "garcom") {
+    exigir(ctx, "garcom", "caixa");
+    if (dados.canal === "delivery") await exigirDeliveryAtivo();
+  }
 
   const cm = await comandaPorId(pool(), String(dados?.comandaId));
   if (origem === "cliente") {
