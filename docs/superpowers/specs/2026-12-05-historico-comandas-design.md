@@ -35,3 +35,8 @@ Adicionar à tabela `comandas` observação de fechamento, data/usuário do arqu
 - Build de produção e checagem de tipos.
 - Conferir a lista, busca, detalhe, edição de cliente/observação, arquivamento/restauração e desconto antes de fechar.
 - Confirmar no banco que a migração alterou apenas o esquema e que registros existentes de itens/pagamentos continuam intactos.
+
+## Ajuste do fluxo de fechamento na tela Comandas
+
+- Comandas fechadas nas últimas 24 horas permanecem visíveis na aba Todas e também têm uma aba Fechadas com contador; a lista identifica quando foram encerradas e mostra o valor efetivamente pago.
+- Se o desconto cobrir todo o total e ainda não houver pagamento, a tela oferece confirmação de fechamento com observação opcional. A comanda é fechada sem criar um pagamento de valor zero; pagamentos parciais continuam sendo registrados pelo fluxo normal.

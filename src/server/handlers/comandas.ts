@@ -121,6 +121,34 @@ export function restaurarComandaHistorico(ctx: Ctx, comandaId: string): Promise<
   return arquivarOuRestaurarHistorico(ctx, comandaId, true);
 }
 
+/** Fecha uma comanda cujo total foi coberto integralmente por desconto, sem inventar pagamento de R$ 0,00. */
+export async function fecharComandaComDescontoTotal(ctx: Ctx, comandaId: string, observacao: string): Promise<void> {
+  const sessao = exigir(ctx, "caixa", "garcom");
+  const obs = String(observacao ?? "").trim();
+  if (obs.length > 500) throw new ServiceError("A observação deve ter no máximo 500 caracteres");
+  await tx(async (c) => {
+    if (sessao.papel === "garcom") {
+      const config = await um<{ permitido: boolean }>(`select garcom_pode_receber_pagamento as permitido from estabelecimento limit 1`, [], c);
+      if (!config?.permitido) throw new ServiceError("A cobrança na mesa não está liberada para garçons neste estabelecimento", "PROIBIDO");
+    }
+    const caixa = await um<{ id: string }>(`select id from caixas where fechado_em is null limit 1 for update`, [], c);
+    if (!caixa) throw new ServiceError("Abra o caixa antes de fechar a comanda", "PROIBIDO");
+    const cm = await um<Comanda>(`${COMANDA_SQL} where c.id=$1 for update of c`, [String(comandaId)], c);
+    if (!cm) throw new ServiceError("Comanda não encontrada", "NAO_ENCONTRADO");
+    if (cm.status === "fechada") return;
+    if (cm.status === "cancelada") throw new ServiceError("Comanda cancelada não pode ser fechada novamente", "CONFLITO");
+    const { totais } = (await detalhar(c, [cm]))[0];
+    if (cm.desconto <= 0 || totais.total > 0.001 || totais.pago > 0.001) {
+      throw new ServiceError("Use esta opção somente quando o desconto cobrir o total e não houver pagamento pendente");
+    }
+    await c.query(
+      `update comandas set status='fechada', fechada_em=now(), fechada_por=$2, chamando_garcom=false,
+         observacao_fechamento=case when $3='' then observacao_fechamento else $3 end where id=$1`,
+      [cm.id, sessao.uid, obs],
+    );
+  });
+}
+
 export async function chamarGarcom(ctx: Ctx, comandaId: string, codigo?: string): Promise<void> {
   const cm = await autorizar(ctx, comandaId, codigo);
   if (cm.status !== "aberta") throw new ServiceError("Comanda não está aberta", "PROIBIDO");

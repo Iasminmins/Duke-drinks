@@ -37,6 +37,10 @@ export function restaurarComandaHistorico(id: string): Promise<void> {
   return rpc("restaurarComandaHistorico", id);
 }
 
+export function fecharComandaComDescontoTotal(id: string, observacao: string): Promise<void> {
+  return rpc("fecharComandaComDescontoTotal", id, observacao);
+}
+
 /** valida o código que o garçom passou ao cliente */
 export function chamarGarcom(comandaId: string, codigo?: string): Promise<void> {
   return rpc("chamarGarcom", comandaId, codigo);

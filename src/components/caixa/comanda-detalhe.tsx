@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Ban, Banknote, Pencil, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -15,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PagamentoDialog } from "./pagamento-dialog";
 import { EstornoDialog } from "./estorno-dialog";
-import { ajustarComanda, cancelarComanda, editarDadosHistoricoComanda, reabrirComanda } from "@/services/comandas.service";
+import { ajustarComanda, cancelarComanda, editarDadosHistoricoComanda, fecharComandaComDescontoTotal, reabrirComanda } from "@/services/comandas.service";
 import { cancelarItem, editarQuantidadeItem } from "@/services/pedidos.service";
 import { useSession } from "@/stores/session";
 import { FORMA_LABEL } from "@/lib/labels";
@@ -42,6 +43,7 @@ export function ComandaDetalhe({
   const router = useRouter();
   const qc = useQueryClient();
   const [pagar, setPagar] = useState(false);
+  const [fecharDesconto, setFecharDesconto] = useState(false);
   const [estornar, setEstornar] = useState<Pagamento | null>(null);
   const [cancelar, setCancelar] = useState(false);
   const [itemParaCancelar, setItemParaCancelar] = useState<{ pedidoId: string; itemId: string; nome: string } | null>(null);
@@ -49,6 +51,7 @@ export function ComandaDetalhe({
   const [clienteNome, setClienteNome] = useState(comanda.clienteNome ?? "");
   const [clienteCelular, setClienteCelular] = useState(comanda.clienteCelular ?? "");
   const [observacaoFechamento, setObservacaoFechamento] = useState(comanda.observacaoFechamento ?? "");
+  const [observacaoFechamentoDesconto, setObservacaoFechamentoDesconto] = useState("");
   const [edicoes, setEdicoes] = useState<Record<string, number>>({});
   useEffect(() => {
     setDesconto(comanda.desconto);
@@ -60,6 +63,7 @@ export function ComandaDetalhe({
   const fechada = comanda.status === "fechada" || comanda.status === "cancelada";
   const editavel = !fechada && !somenteLeitura;
   const t = comanda.totais;
+  const descontoIntegral = t.total <= 0.001 && t.desconto > 0 && t.pago <= 0.001;
 
   const ajustar = useMutation({
     mutationFn: (a: { cobrarTaxaServico?: boolean; desconto?: number }) => ajustarComanda(comanda.id, a),
@@ -78,6 +82,15 @@ export function ComandaDetalhe({
     onSuccess: () => {
       toast.success("Comanda cancelada");
       setCancelar(false);
+    },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+  const fecharDescontoM = useMutation({
+    mutationFn: () => fecharComandaComDescontoTotal(comanda.id, observacaoFechamentoDesconto),
+    onSuccess: async () => {
+      setFecharDesconto(false);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
+      toast.success(`Comanda ${comanda.numero} fechada com desconto integral`);
     },
     onError: (e) => toast.error(mensagemErro(e)),
   });
@@ -301,13 +314,30 @@ export function ComandaDetalhe({
               <Ban className="h-4 w-4" /> <span className="hidden sm:inline">Cancelar</span>
             </Button>
           )}
-          <Button size="lg" block disabled={!caixaAberto || t.restante <= 0} onClick={() => setPagar(true)}>
-            {caixaAberto ? `Registrar pagamento · ${formatBRL(t.restante)}` : "Abra o caixa para receber"}
-          </Button>
+          {descontoIntegral ? (
+            <Button size="lg" block disabled={!caixaAberto} onClick={() => setFecharDesconto(true)}>
+              {caixaAberto ? "Fechar comanda · desconto integral" : "Abra o caixa para fechar a comanda"}
+            </Button>
+          ) : (
+            <Button size="lg" block disabled={!caixaAberto || t.restante <= 0} onClick={() => setPagar(true)}>
+              {caixaAberto ? `Registrar pagamento · ${formatBRL(t.restante)}` : "Abra o caixa para receber"}
+            </Button>
+          )}
         </div>
       )}
 
       <PagamentoDialog comanda={comanda} open={pagar} onClose={() => setPagar(false)} />
+      <Dialog
+        open={fecharDesconto}
+        onClose={() => setFecharDesconto(false)}
+        titulo={`Fechar comanda ${comanda.numero} com desconto?`}
+        descricao="O desconto cobriu o total. A comanda será encerrada sem criar um pagamento de R$ 0,00."
+        rodape={<div className="flex justify-end gap-2"><Button variant="secondary" disabled={fecharDescontoM.isPending} onClick={() => setFecharDesconto(false)}>Voltar</Button><Button loading={fecharDescontoM.isPending} onClick={() => fecharDescontoM.mutate()}>Confirmar fechamento</Button></div>}
+      >
+        <Field label="Observação do fechamento" htmlFor="fechamento-desconto">
+          <Textarea id="fechamento-desconto" rows={3} maxLength={500} value={observacaoFechamentoDesconto} onChange={(e) => setObservacaoFechamentoDesconto(e.target.value)} placeholder="Ex.: cortesia autorizada pelo gerente" />
+        </Field>
+      </Dialog>
       <EstornoDialog pagamento={estornar} onClose={() => setEstornar(null)} />
       <ConfirmDialog
         open={cancelar}

@@ -16,7 +16,7 @@ import { formatBRL, tempoDesde } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/stores/session";
 
-type Filtro = "todas" | "aguardando_pagamento" | "aberta";
+type Filtro = "todas" | "aguardando_pagamento" | "aberta" | "fechada";
 
 export default function CaixaComandas() {
   const papel = useSession((s) => s.usuario?.papel);
@@ -28,16 +28,16 @@ export default function CaixaComandas() {
   const caixaQ = useQuery({ queryKey: ["caixa-aberto"], queryFn: getCaixaAberto });
   const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
 
-  // comandas fechadas só ficam na lista enquanto estão selecionadas (para ver o resultado da baixa)
-  const ativas = (q.data ?? []).filter((c) => c.status !== "fechada" || c.id === selecionada);
-  const lista = ativas
+  const comandas = q.data ?? [];
+  const lista = comandas
     .filter((c) => filtro === "todas" || c.status === filtro)
     .filter((c) => {
       const q = busca.trim().toLowerCase();
       return !q || String(c.numero).startsWith(q.replace(/^#/, "")) || (c.clienteNome ?? "").toLowerCase().includes(q);
     });
   const atual = q.data?.find((c) => c.id === selecionada);
-  const aguardando = ativas.filter((c) => c.status === "aguardando_pagamento").length;
+  const aguardando = comandas.filter((c) => c.status === "aguardando_pagamento").length;
+  const fechadas = comandas.filter((c) => c.status === "fechada").length;
 
   // Prioriza a comanda indicada no link. Sem alvo, abre a primeira no desktop.
   useEffect(() => {
@@ -83,6 +83,7 @@ export default function CaixaComandas() {
                 { valor: "todas", label: "Todas" },
                 { valor: "aguardando_pagamento", label: "Conta", contador: aguardando },
                 { valor: "aberta", label: "Abertas" },
+                { valor: "fechada", label: "Fechadas", contador: fechadas },
               ]}
             />
           </div>
@@ -111,10 +112,10 @@ export default function CaixaComandas() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">Comanda {c.numero}{c.clienteNome ? ` · ${c.clienteNome}` : ""}</span>
-                      <span className="block text-xs text-subtle">há {tempoDesde(c.abertaEm)} · {c.pedidos.length} pedido(s)</span>
+                      <span className="block text-xs text-subtle">{c.status === "fechada" ? `Fechada ${c.fechadaEm ? tempoDesde(c.fechadaEm) : "recentemente"}` : `Aberta há ${tempoDesde(c.abertaEm)}`} · {c.pedidos.length} pedido(s)</span>
                     </span>
                     <span className="text-right">
-                      <span className="block font-semibold tabular-nums">{formatBRL(c.totais.total)}</span>
+                      <span className="block font-semibold tabular-nums">{formatBRL(c.status === "fechada" ? c.totais.pago : c.totais.total)}</span>
                       {c.status === "aguardando_pagamento" ? (
                         <Receipt className="ml-auto mt-0.5 h-4 w-4 text-gold" />
                       ) : c.status === "fechada" ? (
