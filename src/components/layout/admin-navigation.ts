@@ -21,6 +21,7 @@ export const ADMIN_NAV: ItemNav[] = [
     label: "Cardápio",
     icon: Soup,
     somenteGrupo: true,
+    colapsavel: true,
     filhos: [
       { href: "/admin/categorias", label: "Categorias" },
       { href: "/admin/produtos", label: "Produtos" },
