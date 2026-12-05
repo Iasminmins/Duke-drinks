@@ -35,6 +35,7 @@ export default function LancarPedido() {
   const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
   const ativasQ = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
   const comanda = ativasQ.data?.find((c) => c.numero === Number(numero));
+  const temPrecoDelivery = cardapioQ.data?.produtos.some((p) => p.precoDelivery != null) ?? false;
 
   const enviar = useMutation({
     mutationFn: () =>
@@ -75,7 +76,7 @@ export default function LancarPedido() {
           {comanda.clienteNome && <p className="text-sm text-gold">Comanda de {comanda.clienteNome}</p>}
         </div>
       </div>
-      {estQ.data?.modulos?.delivery === true && <div className="px-4 pb-3"><Tabs valor={canal} onChange={setCanal} opcoes={[{ valor: "loja_fisica", label: "Loja física" }, { valor: "delivery", label: "Delivery" }]} /></div>}
+      {estQ.data?.modulos?.delivery === true && temPrecoDelivery && <div className="px-4 pb-3"><Tabs valor={canal} onChange={setCanal} opcoes={[{ valor: "loja_fisica", label: "Loja física" }, { valor: "delivery", label: "Delivery" }]} /><p className="mt-1.5 text-xs text-muted">No modo Delivery, os produtos usam o preço delivery cadastrado; os demais mantêm o preço da loja.</p></div>}
       <CardapioLista
         categorias={cardapioQ.data!.categorias}
         produtos={cardapioQ.data!.produtos.map((p) => ({ ...p, preco: canal === "delivery" ? p.precoDelivery ?? p.preco : p.preco }))}
@@ -95,6 +96,7 @@ export default function LancarPedido() {
 
       <ProdutoSheet
         produto={produto ? { ...produto, preco: canal === "delivery" ? produto.precoDelivery ?? produto.preco : produto.preco } : null}
+        precoLabel={canal === "delivery" ? "Preço de delivery" : "Preço de loja física"}
         adicionais={cardapioQ.data!.adicionais}
         onClose={() => setProduto(null)}
         onAdd={(e) => {

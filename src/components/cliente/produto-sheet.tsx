@@ -23,20 +23,22 @@ export function ProdutoSheet({
   onClose,
   onAdd,
   textoBotao = "Adicionar",
+  precoLabel,
 }: {
   produto: Produto | null;
   adicionais: Adicional[];
   onClose: () => void;
   onAdd: (e: EscolhaProduto) => void;
   textoBotao?: string;
+  precoLabel?: string;
 }) {
-  const [qtd, setQtd] = useState(1);
+  const [qtd, setQtd] = useState("1");
   const [peso, setPeso] = useState("1");
   const [sel, setSel] = useState<string[]>([]);
   const [obs, setObs] = useState("");
 
   useEffect(() => {
-    setQtd(1);
+    setQtd("1");
     setPeso("1");
     setSel([]);
     setObs("");
@@ -46,7 +48,8 @@ export function ProdutoSheet({
   const porPeso = produto.unidade?.trim().toLowerCase() === "kg";
   const opcoes = adicionais.filter((a) => produto.adicionaisIds.includes(a.id));
   const escolhidos = opcoes.filter((a) => sel.includes(a.id));
-  const quantidadeAtual = porPeso ? Number(peso.replace(",", ".")) : qtd;
+  const quantidadeInteira = Number(qtd);
+  const quantidadeAtual = porPeso ? Number(peso.replace(",", ".")) : quantidadeInteira;
   const quantidadeValida = Number.isFinite(quantidadeAtual) && quantidadeAtual > 0 && quantidadeAtual <= 50;
   const total = round2((produto.preco + escolhidos.reduce((s, a) => s + a.preco, 0)) * (quantidadeValida ? quantidadeAtual : 0));
 
@@ -64,18 +67,20 @@ export function ProdutoSheet({
               <span className="text-xs text-muted">kg</span>
               <input aria-label="Peso em kg" type="text" inputMode="decimal" placeholder="0,500" value={peso}
                 onChange={(e) => setPeso(e.target.value)} className="w-20 bg-transparent text-center text-lg font-semibold tabular-nums outline-none" />
-            </label>
+          </label>
           ) : <div className="flex h-14 shrink-0 items-center rounded-[10px] border border-line bg-surface">
             <button
               aria-label="Diminuir quantidade"
-              onClick={() => setQtd((q) => Math.max(1, q - 1))}
+              onClick={() => setQtd((q) => String(Math.max(1, (Number(q) || 1) - 1)))}
               className="grid h-14 w-11 place-items-center text-muted hover:text-cream disabled:opacity-30"
-              disabled={qtd <= 1}
+              disabled={quantidadeInteira <= 1}
             >
               <Minus className="h-5 w-5" />
             </button>
-            <span className="w-6 text-center text-lg font-semibold tabular-nums" aria-live="polite">{qtd}</span>
-            <button aria-label="Aumentar quantidade" onClick={() => setQtd((q) => Math.min(30, q + 1))} className="grid h-14 w-11 place-items-center text-muted hover:text-cream">
+            <input aria-label="Quantidade" type="number" inputMode="numeric" min="1" max="50" step="1" value={qtd}
+              onChange={(e) => setQtd(e.target.value)}
+              className="h-12 w-12 appearance-none bg-transparent text-center text-lg font-semibold tabular-nums outline-none" />
+            <button aria-label="Aumentar quantidade" onClick={() => setQtd((q) => String(Math.min(50, (Number(q) || 0) + 1)))} className="grid h-14 w-11 place-items-center text-muted hover:text-cream">
               <Plus className="h-5 w-5" />
             </button>
           </div>}
@@ -83,8 +88,8 @@ export function ProdutoSheet({
             size="lg"
             block
             className="min-w-0 justify-between px-4"
-            disabled={porPeso ? !quantidadeValida : !Number.isFinite(qtd) || qtd <= 0 || qtd > 50}
-            onClick={() => onAdd({ produto, quantidade: porPeso ? Math.round(quantidadeAtual * 1000) / 1000 : qtd, adicionais: escolhidos, observacao: obs.trim() || undefined })}
+            disabled={porPeso ? !quantidadeValida : !Number.isInteger(quantidadeInteira) || quantidadeInteira <= 0 || quantidadeInteira > 50}
+            onClick={() => onAdd({ produto, quantidade: porPeso ? Math.round(quantidadeAtual * 1000) / 1000 : quantidadeInteira, adicionais: escolhidos, observacao: obs.trim() || undefined })}
           >
             <span className="truncate">{textoBotao}</span>
             <span className="font-display text-2xl leading-none">{formatBRL(total)}</span>
@@ -99,6 +104,7 @@ export function ProdutoSheet({
         <h2 className="font-display text-3xl leading-none">{produto.nome}</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">{produto.descricao}</p>
         <p className="mt-3 font-display text-2xl text-gold">{formatBRL(produto.preco)}{porPeso ? "/kg" : ""}</p>
+        {precoLabel && <p className="text-xs text-muted">{precoLabel}</p>}
       </div>
 
       {opcoes.length > 0 && (
