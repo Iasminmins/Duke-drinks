@@ -54,16 +54,16 @@ export default function CaixaComandas() {
   }, [lista, q.data, selecionada]);
 
   return (
-    <div className="-mx-4 -my-6 lg:-mx-8">
+    <div className="-mx-4 -my-5 flex h-[calc(100dvh-64px)] min-h-0 flex-col overflow-hidden lg:-mx-8 lg:-my-6 lg:h-[calc(100dvh-80px)]">
       {caixaQ.data === null && (
-        <div className="flex flex-wrap items-center gap-3 border-b border-red/40 bg-red-soft px-4 py-3 text-sm lg:px-8">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-red/40 bg-red-soft px-4 py-3 text-sm lg:px-8">
           <span className="flex-1">O caixa está fechado. As comandas abertas e que pediram a conta continuam visíveis; abra o caixa para registrar pagamentos.</span>
           <Link href="/caixa/dia" className="rounded-lg bg-red px-3 py-1.5 font-semibold text-cream">Abrir caixa</Link>
         </div>
       )}
-      {estQ.data?.modulos?.balcao && <Link href="/caixa/balcao" className="flex min-h-14 items-center gap-3 border-b border-gold/30 bg-gold-soft px-4 py-3 font-semibold text-cream hover:bg-gold/20 lg:px-8"><ScanBarcode className="h-5 w-5 text-gold" /><span className="flex-1">Caixa de balcão</span><span className="text-sm text-muted">Bipe produtos para iniciar uma venda →</span></Link>}
-      {papel !== "admin" && estQ.data?.modulos?.delivery === true && <Link href="/delivery" className="flex min-h-12 items-center gap-3 border-b border-line px-4 py-3 font-semibold text-cream hover:bg-surface lg:px-8"><Truck className="h-5 w-5 text-gold" /><span className="flex-1">Delivery</span><span className="text-sm text-muted">Registrar e acompanhar entregas →</span></Link>}
-      <div className="flex h-[calc(100dvh-64px)] lg:h-[calc(100dvh-80px)]">
+      {estQ.data?.modulos?.balcao && <Link href="/caixa/balcao" className="flex min-h-14 shrink-0 items-center gap-3 border-b border-gold/30 bg-gold-soft px-4 py-3 font-semibold text-cream hover:bg-gold/20 lg:px-8"><ScanBarcode className="h-5 w-5 text-gold" /><span className="flex-1">Caixa de balcão</span><span className="text-sm text-muted">Bipe produtos para iniciar uma venda →</span></Link>}
+      {papel !== "admin" && estQ.data?.modulos?.delivery === true && <Link href="/delivery" className="flex min-h-12 shrink-0 items-center gap-3 border-b border-line px-4 py-3 font-semibold text-cream hover:bg-surface lg:px-8"><Truck className="h-5 w-5 text-gold" /><span className="flex-1">Delivery</span><span className="text-sm text-muted">Registrar e acompanhar entregas →</span></Link>}
+      <div className="flex min-h-0 flex-1">
         {/* lista */}
         <aside className={cn("flex w-full shrink-0 flex-col border-r border-line lg:w-[360px]", selecionada && "hidden lg:flex")}>
           <div className="space-y-3 border-b border-line p-4">
@@ -133,7 +133,7 @@ export default function CaixaComandas() {
         </aside>
 
         {/* detalhe */}
-        <section className={cn("min-w-0 flex-1 flex-col", selecionada ? "flex" : "hidden lg:flex")}>
+        <section className={cn("min-h-0 min-w-0 flex-1 flex-col", selecionada ? "flex" : "hidden lg:flex")}>
           {atual ? (
             <>
               <button onClick={() => setSelecionada(null)} className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm text-muted lg:hidden">
