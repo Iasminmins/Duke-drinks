@@ -1,18 +1,18 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Eye, Plus } from "lucide-react";
 import { formatBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Produto } from "@/types";
 import { ProdutoImagem } from "./produto-imagem";
 
-export function ProductCard({ produto, onClick }: { produto: Produto; onClick: () => void }) {
+export function ProductCard({ produto, onClick, somenteVisualizar = false }: { produto: Produto; onClick: () => void; somenteVisualizar?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={produto.esgotado}
-      aria-label={`${produto.nome}, ${formatBRL(produto.preco)}${produto.esgotado ? ", esgotado" : ""}`}
+      disabled={produto.esgotado && !somenteVisualizar}
+      aria-label={`${somenteVisualizar ? "Visualizar " : "Adicionar "}${produto.nome}, ${formatBRL(produto.preco)}${produto.esgotado ? ", esgotado" : ""}`}
       className={cn(
         "group flex w-full items-stretch gap-3 rounded-card border border-line bg-surface p-2.5 text-left transition-colors hover:border-gold/40 active:bg-surface-2",
         produto.esgotado && "opacity-55",
@@ -35,8 +35,12 @@ export function ProductCard({ produto, onClick }: { produto: Produto; onClick: (
         </div>
         <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted">{produto.descricao}</p>
         <div className="mt-auto flex items-center justify-between pt-2">
-          <span className="font-display text-xl text-gold">{formatBRL(produto.preco)}</span>
-          {!produto.esgotado && (
+          <span className="font-display text-xl text-gold">{formatBRL(produto.preco)}{produto.unidade?.trim().toLowerCase() === "kg" ? "/kg" : ""}</span>
+          {somenteVisualizar ? (
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-gold text-bg">
+              <Eye className="h-4 w-4" strokeWidth={2.5} />
+            </span>
+          ) : !produto.esgotado && (
             <span className="grid h-9 w-9 place-items-center rounded-full bg-gold text-bg transition-transform group-active:scale-90">
               <Plus className="h-5 w-5" strokeWidth={2.5} />
             </span>

@@ -11,15 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { SkeletonLista } from "@/components/ui/skeleton";
 import { getCardapio } from "@/services/cardapio.service";
+import { getEstabelecimento } from "@/services/config.service";
 import { listarComandasAtivas } from "@/services/mesas.service";
 import { criarPedido } from "@/services/pedidos.service";
+import { Tabs } from "@/components/ui/tabs";
 import { formatBRL } from "@/lib/format";
 import { mensagemErro } from "@/lib/errors";
 import { round2, uid } from "@/lib/utils";
 import type { Produto } from "@/types";
 
 type Linha = EscolhaProduto & { id: string };
-const valor = (l: Linha) => round2((l.produto.preco + l.adicionais.reduce((s, a) => s + a.preco, 0)) * l.quantidade);
+const valor = (l: Linha, canal: "loja_fisica" | "delivery") => round2(((canal === "delivery" ? l.produto.precoDelivery ?? l.produto.preco : l.produto.preco) + l.adicionais.reduce((s, a) => s + a.preco, 0)) * l.quantidade);
 
 export default function LancarPedido() {
   const { numero } = useParams<{ numero: string }>();
@@ -27,8 +29,10 @@ export default function LancarPedido() {
   const [produto, setProduto] = useState<Produto | null>(null);
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [revisar, setRevisar] = useState(false);
+  const [canal, setCanal] = useState<"loja_fisica" | "delivery">("loja_fisica");
 
   const cardapioQ = useQuery({ queryKey: ["cardapio"], queryFn: getCardapio });
+  const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
   const ativasQ = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
   const comanda = ativasQ.data?.find((c) => c.numero === Number(numero));
 
@@ -37,6 +41,7 @@ export default function LancarPedido() {
       criarPedido({
         comandaId: comanda!.id,
         origem: "garcom",
+        canal,
         itens: linhas.map((l) => ({
           produtoId: l.produto.id,
           quantidade: l.quantidade,
@@ -51,13 +56,13 @@ export default function LancarPedido() {
     onError: (e) => toast.error(mensagemErro(e)),
   });
 
-  if (cardapioQ.isLoading || ativasQ.isLoading) return <SkeletonLista />;
+  if (cardapioQ.isLoading || ativasQ.isLoading || estQ.isLoading) return <SkeletonLista />;
   if (!comanda) {
     return <p className="py-10 text-center text-muted">Esta comanda não está aberta.</p>;
   }
 
   const qtd = linhas.reduce((s, l) => s + l.quantidade, 0);
-  const total = round2(linhas.reduce((s, l) => s + valor(l), 0));
+  const total = round2(linhas.reduce((s, l) => s + valor(l, canal), 0));
 
   return (
     <div className="-mx-4 -mt-5">
@@ -70,7 +75,13 @@ export default function LancarPedido() {
           {comanda.clienteNome && <p className="text-sm text-gold">Comanda de {comanda.clienteNome}</p>}
         </div>
       </div>
-      <CardapioLista categorias={cardapioQ.data!.categorias} produtos={cardapioQ.data!.produtos} onSelecionar={setProduto} topoSticky={64} />
+      {estQ.data?.modulos?.delivery === true && <div className="px-4 pb-3"><Tabs valor={canal} onChange={setCanal} opcoes={[{ valor: "loja_fisica", label: "Loja física" }, { valor: "delivery", label: "Delivery" }]} /></div>}
+      <CardapioLista
+        categorias={cardapioQ.data!.categorias}
+        produtos={cardapioQ.data!.produtos.map((p) => ({ ...p, preco: canal === "delivery" ? p.precoDelivery ?? p.preco : p.preco }))}
+        onSelecionar={(p) => setProduto(cardapioQ.data!.produtos.find((original) => original.id === p.id) ?? p)}
+        topoSticky={64}
+      />
 
       {qtd > 0 && (
         <div className="fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 mx-auto max-w-3xl px-4 pb-3">
@@ -83,11 +94,11 @@ export default function LancarPedido() {
       )}
 
       <ProdutoSheet
-        produto={produto}
+        produto={produto ? { ...produto, preco: canal === "delivery" ? produto.precoDelivery ?? produto.preco : produto.preco } : null}
         adicionais={cardapioQ.data!.adicionais}
         onClose={() => setProduto(null)}
         onAdd={(e) => {
-          setLinhas((ls) => [...ls, { ...e, id: uid() }]);
+          setLinhas((ls) => [...ls, { ...e, produto: produto!, id: uid() }]);
           setProduto(null);
         }}
       />
@@ -110,7 +121,14 @@ export default function LancarPedido() {
                 {l.adicionais.length > 0 && <p className="text-xs text-muted">+ {l.adicionais.map((a) => a.nome).join(", ")}</p>}
                 {l.observacao && <p className="text-xs text-gold">“{l.observacao}”</p>}
               </div>
-              <div className="flex items-center rounded-full border border-line">
+              {l.produto.unidade?.trim().toLowerCase() === "kg" ? (
+                <label className="flex items-center gap-1 rounded-full border border-line px-2">
+                  <input aria-label={`Peso de ${l.produto.nome} em kg`} type="number" min="0.001" max="50" step="0.001" value={l.quantidade}
+                    onChange={(e) => setLinhas((ls) => ls.map((x) => x.id === l.id ? { ...x, quantidade: Number(e.target.value) } : x))}
+                    className="w-20 bg-transparent py-2 text-center text-sm tabular-nums outline-none" />
+                  <span className="text-xs text-muted">kg</span>
+                </label>
+              ) : <div className="flex items-center rounded-full border border-line">
                 <button
                   aria-label="Diminuir"
                   className="grid h-9 w-9 place-items-center"
@@ -126,8 +144,8 @@ export default function LancarPedido() {
                 >
                   <Plus className="h-4 w-4" />
                 </button>
-              </div>
-              <span className="w-20 text-right text-sm tabular-nums">{formatBRL(valor(l))}</span>
+              </div>}
+              <span className="w-20 text-right text-sm tabular-nums">{formatBRL(valor(l, canal))}</span>
             </li>
           ))}
         </ul>

@@ -19,6 +19,17 @@ export async function getCaixaAberto(ctx: Ctx): Promise<Caixa | null> {
   return (await um<Caixa>(`${CAIXA_SQL} where fechado_em is null limit 1`)) ?? null;
 }
 
+/** Retorna somente se há caixa aberto, sem expor valores do caixa ao garçom. */
+export async function caixaEstaAberto(ctx: Ctx): Promise<boolean> {
+  const sessao = exigir(ctx, "caixa", "garcom");
+  if (sessao.papel === "garcom") {
+    const config = await um<{ permitido: boolean }>(`select garcom_pode_receber_pagamento as permitido from estabelecimento limit 1`);
+    if (!config?.permitido) throw new ServiceError("A cobrança na mesa não está liberada para garçons neste estabelecimento", "PROIBIDO");
+  }
+  const r = await um<{ aberto: boolean }>(`select exists(select 1 from caixas where fechado_em is null) as aberto`);
+  return !!r?.aberto;
+}
+
 export async function abrirCaixa(ctx: Ctx, fundoInicial: number, _usuarioId?: string): Promise<Caixa> {
   const sessao = exigir(ctx, "caixa");
   const fundo = Number(fundoInicial);
@@ -40,7 +51,7 @@ export async function registrarPagamento(
   ctx: Ctx,
   dados: NovoPagamento,
 ): Promise<{ pagamento: Pagamento; comandaFechada: boolean }> {
-  const sessao = exigir(ctx, "caixa");
+  const sessao = exigir(ctx, "caixa", "garcom");
   if (!FORMAS.includes(dados?.forma)) throw new ServiceError("Forma de pagamento inválida");
   const requestKey = String(dados.requestKey ?? "");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) throw new ServiceError("Atualize a tela do caixa para registrar o pagamento com segurança.");
@@ -50,6 +61,10 @@ export async function registrarPagamento(
   return tx(async (c) => {
     const anterior = await pagamentoPorChave(c, requestKey, requestHash);
     if (anterior) return anterior;
+    if (sessao.papel === "garcom") {
+      const config = await um<{ permitido: boolean }>(`select garcom_pode_receber_pagamento as permitido from estabelecimento limit 1`, [], c);
+      if (!config?.permitido) throw new ServiceError("A cobrança na mesa não está liberada para garçons neste estabelecimento", "PROIBIDO");
+    }
     // O mesmo lock é usado pelo fechamento: o pagamento termina antes do caixa fechar,
     // ou encontra o caixa fechado e não é lançado depois do encerramento.
     const caixa = await um<{ id: string }>(`select id from caixas where fechado_em is null limit 1 for update`, [], c);

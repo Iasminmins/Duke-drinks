@@ -9,6 +9,7 @@ import { Coroa } from "@/components/brand/coroa";
 import { Mascote } from "@/components/brand/mascote";
 import { useTema } from "@/components/brand/temas";
 import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Skeleton, SkeletonLista } from "@/components/ui/skeleton";
@@ -24,9 +25,13 @@ import { precoItemCarrinho, qtdCarrinho, totalCarrinho, useCart } from "@/stores
 import { formatBRL, formatHora } from "@/lib/format";
 import { totalItem } from "@/lib/calc";
 import { mensagemErro } from "@/lib/errors";
+import { FORMA_LABEL } from "@/lib/labels";
 import type { Pedido, Produto } from "@/types";
 
 type Vista = "cardapio" | "carrinho" | "comanda" | "enviado";
+const quantidadePedido = (i: { quantidade: number; unidade?: string }) => i.unidade?.toLowerCase() === "kg"
+  ? `${Number(i.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg`
+  : `${i.quantidade}×`;
 
 /** O token do QR é o segredo da comanda: o cliente escaneia e já pode pedir, sem digitar código. */
 export function ClienteApp({ token }: { token: string }) {
@@ -39,6 +44,10 @@ export function ClienteApp({ token }: { token: string }) {
   useEffect(() => {
     cart.setDono(token);
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "comanda") setVista("comanda");
+  }, []);
 
   const entradaQ = useQuery({ queryKey: ["entrada-qr", token], queryFn: () => entrarPorQr(token), retry: false });
   const cardapioQ = useQuery({ queryKey: ["cardapio"], queryFn: getCardapio });
@@ -122,7 +131,7 @@ export function ClienteApp({ token }: { token: string }) {
       </Moldura>
     );
   }
-  if (entradaQ.isLoading || cardapioQ.isLoading) {
+  if (entradaQ.isLoading || (!encerrada && cardapioQ.isLoading)) {
     return (
       <Moldura>
         <div className="space-y-4 px-4 pt-6">
@@ -136,23 +145,45 @@ export function ClienteApp({ token }: { token: string }) {
       </Moldura>
     );
   }
-  if (cardapioQ.isError) return <Moldura><ErrorState onRetry={() => cardapioQ.refetch()} /></Moldura>;
+  if (cardapioQ.isError && !encerrada) return <Moldura><ErrorState onRetry={() => cardapioQ.refetch()} /></Moldura>;
 
   if (encerrada) {
+    const itensDaConta = comanda?.pedidos.flatMap((p) => p.itens).filter((i) => i.status !== "cancelado") ?? [];
     return (
       <Moldura>
-        <div className="flex min-h-dvh flex-col items-center justify-center px-8 text-center">
+        <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col items-center px-4 py-10 text-center">
           <Logo />
-          <Mascote className="mt-10 h-28 w-28" />
-          <p className="mt-8 font-display text-2xl text-gold">Comanda {numero}</p>
-          <h1 className="mt-1 font-display text-4xl leading-none">
-            {status === "fechada" ? "Conta paga. Valeu!" : "Comanda cancelada"}
-          </h1>
-          <p className="mt-3 text-sm text-muted">
-            {status === "fechada"
-              ? `Volte sempre${estQ.data?.nome ? ` ao ${estQ.data.nome.split(/\s*[|·–-]\s*/)[0]}` : ""}.`
-              : "Se isso foi um engano, fale com a equipe."}
-          </p>
+          {status === "fechada" ? <>
+            <p className="mt-8 font-display text-2xl text-gold">Comanda {numero}</p>
+            <h1 className="mt-1 font-display text-4xl leading-none">Conta paga. Valeu!</h1>
+            <p className="mt-2 text-sm text-muted">Este link continua disponível para consultar o resumo da conta.</p>
+            <Card className="mt-6 w-full text-left">
+              <CardHeader><CardTitle>Resumo da comanda</CardTitle></CardHeader>
+              {comandaQ.isLoading ? <div className="p-4"><SkeletonLista linhas={3} /></div> : comandaQ.isError ? <div className="p-4"><ErrorState onRetry={() => comandaQ.refetch()} /></div> : comanda && <>
+                {itensDaConta.length === 0 ? <p className="p-4 text-sm text-muted">Nenhum item cobrado nesta comanda.</p> : <ul className="divide-y divide-line">
+                  {itensDaConta.map((item) => <li key={item.id} className="flex gap-3 p-4 text-sm">
+                    <span className="shrink-0 font-semibold tabular-nums">{quantidadePedido(item)}</span>
+                    <span className="min-w-0 flex-1">{item.nome}{item.adicionais.length > 0 && <span className="block text-xs text-muted">+ {item.adicionais.map((a) => a.nome).join(", ")}</span>}</span>
+                    <span className="shrink-0 tabular-nums">{formatBRL(totalItem(item))}</span>
+                  </li>)}
+                </ul>}
+                <div className="space-y-2 border-t border-line p-4 text-sm">
+                  <div className="flex justify-between"><span className="text-muted">Total</span><b>{formatBRL(comanda.totais.total)}</b></div>
+                  <div className="flex justify-between"><span className="text-muted">Pago</span><b className="text-ok">{formatBRL(comanda.totais.pago)}</b></div>
+                </div>
+                {comanda.pagamentos.filter((p) => !p.estornado).length > 0 && <div className="border-t border-line px-4 py-3 text-left">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-subtle">Pagamento</p>
+                  {comanda.pagamentos.filter((p) => !p.estornado).map((p) => <p key={p.id} className="flex justify-between gap-3 py-1 text-sm"><span className="text-muted">{FORMA_LABEL[p.forma]}</span><span>{formatBRL(p.valor)}</span></p>)}
+                </div>}
+              </>}
+            </Card>
+            <p className="mt-5 text-xs text-subtle">Volte sempre{estQ.data?.nome ? ` ao ${estQ.data.nome.split(/\s*[|·–-]\s*/)[0]}` : ""}.</p>
+          </> : <>
+            <Mascote className="mt-10 h-28 w-28" />
+            <p className="mt-8 font-display text-2xl text-gold">Comanda {numero}</p>
+            <h1 className="mt-1 font-display text-4xl leading-none">Comanda cancelada</h1>
+            <p className="mt-3 text-sm text-muted">Se isso foi um engano, fale com a equipe.</p>
+          </>}
         </div>
       </Moldura>
     );
@@ -277,7 +308,7 @@ export function ClienteApp({ token }: { token: string }) {
         onClose={() => setProduto(null)}
         onAdd={(e) => {
           cart.adicionar({
-            produto: { id: e.produto.id, nome: e.produto.nome, preco: e.produto.preco },
+            produto: { id: e.produto.id, nome: e.produto.nome, preco: e.produto.preco, unidade: e.produto.unidade },
             quantidade: e.quantidade,
             adicionais: e.adicionais.map((a) => ({ id: a.id, nome: a.nome, preco: a.preco })),
             observacao: e.observacao,
@@ -322,7 +353,7 @@ function Carrinho({
   enviando: boolean;
   podeEnviar: boolean;
 }) {
-  const { itens, alterarQuantidade, remover } = useCart();
+  const { itens, alterarQuantidade, definirQuantidade, remover } = useCart();
   const total = totalCarrinho(itens);
 
   if (!itens.length) {
@@ -352,7 +383,13 @@ function Carrinho({
               <button onClick={() => remover(i.id)} className="flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs text-subtle hover:text-[#ff6b7f]">
                 <Trash2 className="h-4 w-4" /> Remover
               </button>
-              <div className="flex items-center rounded-full border border-line">
+              {i.produto.unidade?.trim().toLowerCase() === "kg" ? (
+                <label className="flex items-center gap-1 rounded-full border border-line px-2">
+                  <input aria-label={`Peso de ${i.produto.nome} em kg`} type="number" min="0.001" max="50" step="0.001" value={i.quantidade}
+                    onChange={(e) => definirQuantidade(i.id, Number(e.target.value))} className="w-20 bg-transparent py-2 text-center text-sm font-semibold tabular-nums outline-none" />
+                  <span className="text-xs text-muted">kg</span>
+                </label>
+              ) : <div className="flex items-center rounded-full border border-line">
                 <button aria-label="Diminuir" onClick={() => alterarQuantidade(i.id, -1)} className="grid h-9 w-10 place-items-center text-muted hover:text-cream">
                   <Minus className="h-4 w-4" />
                 </button>
@@ -360,7 +397,7 @@ function Carrinho({
                 <button aria-label="Aumentar" onClick={() => alterarQuantidade(i.id, 1)} className="grid h-9 w-10 place-items-center text-muted hover:text-cream">
                   <Plus className="h-4 w-4" />
                 </button>
-              </div>
+              </div>}
             </div>
           </li>
         ))}
@@ -416,7 +453,7 @@ function MinhaComanda({
         <ul className="mt-5 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
           {itens.map((i) => (
             <li key={i.id} className="flex items-start gap-3 p-3">
-              <span className="mt-0.5 grid h-7 min-w-7 place-items-center rounded-md bg-surface-2 px-1.5 text-xs font-bold tabular-nums">{i.quantidade}×</span>
+              <span className="mt-0.5 grid h-7 min-w-7 place-items-center rounded-md bg-surface-2 px-1.5 text-xs font-bold tabular-nums">{quantidadePedido(i)}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{i.nome}</p>
                 {i.adicionais.length > 0 && <p className="text-xs text-muted">+ {i.adicionais.map((a) => a.nome).join(", ")}</p>}
@@ -484,7 +521,7 @@ function PedidoEnviado({ pedido, onCardapio, onComanda }: { pedido: Pedido; onCa
         {pedido.itens.map((i) => (
           <li key={i.id} className="flex justify-between gap-3">
             <span>
-              <b className="tabular-nums">{i.quantidade}×</b> {i.nome}
+              <b className="tabular-nums">{quantidadePedido(i)}</b> {i.nome}
             </span>
             <span className="tabular-nums text-muted">{formatBRL(totalItem(i))}</span>
           </li>

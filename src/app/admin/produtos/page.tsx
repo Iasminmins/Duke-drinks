@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { z } from "zod";
 import Link from "next/link";
@@ -14,12 +14,14 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Tabs } from "@/components/ui/tabs";
 import { SkeletonLista } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { ProdutoImagem } from "@/components/cliente/produto-imagem";
 import { CodigoBarras } from "@/components/admin/codigo-barras";
-import { alternarEsgotado, excluirProduto, gerarCodigoBarrasInterno, getCardapioAdmin, salvarProduto } from "@/services/cardapio.service";
+import { alternarEsgotado, excluirProduto, gerarCodigoBarrasInterno, getCardapioAdmin, salvarPrecoDelivery, salvarProduto } from "@/services/cardapio.service";
+import { getEstabelecimento } from "@/services/config.service";
 import { formatBRL } from "@/lib/format";
 import { mensagemErro } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -31,6 +33,7 @@ const schema = z.object({
   nome: z.string().trim().min(2, "Nome muito curto").max(60),
   descricao: z.string().trim().max(160, "Máximo 160 caracteres"),
   preco: z.number().positive("Informe o preço"),
+  precoDelivery: z.number().min(0, "Preço de delivery inválido").nullable().optional(),
   categoriaId: z.string().min(1, "Escolha a categoria"),
   setorId: z.string().min(1, "Escolha o setor"),
 });
@@ -39,6 +42,10 @@ type Form = Omit<Produto, "id"> & { id?: string };
 
 export default function ProdutosPage() {
   const q = useQuery({ queryKey: ["cardapio-admin"], queryFn: getCardapioAdmin });
+  const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
+  const deliveryAtivo = !!estQ.data && estQ.data.modulos?.delivery === true;
+  const qc = useQueryClient();
+  const [abaPreco, setAbaPreco] = useState<"loja_fisica" | "delivery">("loja_fisica");
   const [busca, setBusca] = useState("");
   const [cat, setCat] = useState("");
   const [setor, setSetor] = useState("");
@@ -46,6 +53,10 @@ export default function ProdutosPage() {
   const [pagina, setPagina] = useState(1);
   const [editando, setEditando] = useState<Form | null>(null);
   const [excluir, setExcluir] = useState<Produto | null>(null);
+
+  useEffect(() => {
+    if (!deliveryAtivo) setAbaPreco("loja_fisica");
+  }, [deliveryAtivo]);
 
   const toggle = useMutation({ mutationFn: alternarEsgotado, onError: (e) => toast.error(mensagemErro(e)) });
   const del = useMutation({
@@ -80,6 +91,7 @@ export default function ProdutosPage() {
     nome: "",
     descricao: "",
     preco: 0,
+    precoDelivery: null,
     categoriaId: q.data?.categorias[0]?.id ?? "",
     setorId: q.data?.setores[0]?.id ?? "",
     adicionaisIds: [],
@@ -98,6 +110,13 @@ export default function ProdutosPage() {
         descricao={q.data ? `${filtrados.length} produto(s) · ${q.data.produtos.filter((p) => p.ativo && p.esgotado).length} esgotado(s)` : undefined}
         acoes={<div className="flex gap-2"><Link href="/admin/produtos/etiquetas"><Button variant="secondary"><Tag className="h-4 w-4" /> Códigos e etiquetas</Button></Link><Button onClick={() => setEditando(novo())}><Plus className="h-4 w-4" /> Novo produto</Button></div>}
       />
+
+      {deliveryAtivo && <Tabs
+        valor={abaPreco}
+        onChange={setAbaPreco}
+        opcoes={[{ valor: "loja_fisica", label: "Loja física" }, { valor: "delivery", label: "Delivery" }]}
+        className="mb-4"
+      />}
 
       <Card className="mb-4 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_200px_160px_auto]">
         <div className="relative">
@@ -132,7 +151,7 @@ export default function ProdutosPage() {
                   <th className="px-4 py-3 font-medium">Produto</th>
                   <th className="px-4 py-3 font-medium">Categoria</th>
                   <th className="px-4 py-3 font-medium">Setor</th>
-                  <th className="px-4 py-3 text-right font-medium">Preço</th>
+                  <th className="px-4 py-3 text-right font-medium">{abaPreco === "delivery" ? "Preço Delivery" : "Preço Loja física"}</th>
                   <th className="px-4 py-3 text-center font-medium">Esgotado</th>
                   <th className="w-24 px-4 py-3" />
                 </tr>
@@ -151,7 +170,9 @@ export default function ProdutosPage() {
                     </td>
                     <td className="px-4 py-2.5 text-muted">{nomeCat(p.categoriaId)}</td>
                     <td className="px-4 py-2.5"><Badge tom={p.setorId === "s_bar" ? "info" : "warn"}>{nomeSetor(p.setorId)}</Badge></td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{formatBRL(p.preco)}{p.unidade?.toLowerCase() === "kg" ? " / kg" : ""}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{deliveryAtivo && abaPreco === "delivery"
+                      ? <PrecoDeliveryEditor produto={p} onSaved={() => { void Promise.all([qc.invalidateQueries({ queryKey: ["cardapio-admin"] }), qc.invalidateQueries({ queryKey: ["cardapio-publico"] }), qc.invalidateQueries({ queryKey: ["produtos-balcao"] })]); }} />
+                      : <>{formatBRL(p.preco)}{p.unidade?.toLowerCase() === "kg" ? " / kg" : ""}</>}</td>
                     <td className="px-4 py-2.5 text-center">
                       <Switch checked={p.esgotado} onChange={() => toggle.mutate(p.id)} label={`Esgotado: ${p.nome}`} />
                     </td>
@@ -169,12 +190,13 @@ export default function ProdutosPage() {
 
           <ul className="space-y-2 md:hidden">
             {visiveis.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 rounded-card border border-line bg-surface p-3">
+              <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3">
                 <ProdutoImagem produto={p} className="h-14 w-14 shrink-0 rounded-lg" />
                 <button className="min-w-0 flex-1 text-left" onClick={() => setEditando(p)}>
                   <p className="truncate font-medium">{p.nome}</p>
-                  <p className="text-xs text-muted">{nomeCat(p.categoriaId)} · {formatBRL(p.preco)}{p.unidade?.toLowerCase() === "kg" ? " / kg" : ""}</p>
+                  <p className="text-xs text-muted">{nomeCat(p.categoriaId)} · {formatBRL(deliveryAtivo && abaPreco === "delivery" ? p.precoDelivery ?? p.preco : p.preco)}{p.unidade?.toLowerCase() === "kg" ? " / kg" : ""}</p>
                 </button>
+                {deliveryAtivo && abaPreco === "delivery" && <div className="w-full basis-full"><PrecoDeliveryEditor produto={p} onSaved={() => { void Promise.all([qc.invalidateQueries({ queryKey: ["cardapio-admin"] }), qc.invalidateQueries({ queryKey: ["cardapio-publico"] }), qc.invalidateQueries({ queryKey: ["produtos-balcao"] })]); }} compacto /></div>}
                 <div className="flex flex-col items-center gap-1">
                   <Switch checked={p.esgotado} onChange={() => toggle.mutate(p.id)} label={`Esgotado: ${p.nome}`} />
                   <span className="text-[10px] text-subtle">Esgotado</span>
@@ -198,7 +220,7 @@ export default function ProdutosPage() {
       )}
 
       {editando && q.data && (
-        <ProdutoForm inicial={editando} dados={q.data} onClose={() => setEditando(null)} />
+        <ProdutoForm inicial={editando} dados={q.data} deliveryAtivo={deliveryAtivo} onClose={() => setEditando(null)} />
       )}
       <ConfirmDialog
         open={!!excluir}
@@ -214,17 +236,90 @@ export default function ProdutosPage() {
   );
 }
 
+function PrecoDeliveryEditor({ produto, onSaved, compacto = false }: { produto: Produto; onSaved: () => void; compacto?: boolean }) {
+  const [preco, setPreco] = useState<number | null>(produto.precoDelivery ?? null);
+  useEffect(() => {
+    setPreco(produto.precoDelivery ?? null);
+  }, [produto.precoDelivery]);
+
+  const salvar = useMutation({
+    mutationFn: () => salvarPrecoDelivery(produto.id, preco),
+    onSuccess: onSaved,
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+
+  return (
+    <div className={cn("flex items-center gap-2", compacto && "flex-wrap")}>
+      <div className={cn(compacto ? "w-full" : "w-36")}>
+        <OptionalMoneyInput
+          aria-label={`Preço Delivery de ${produto.nome}`}
+          value={preco}
+          disabled={salvar.isPending}
+          onChange={setPreco}
+        />
+      </div>
+      <span className="shrink-0 text-xs text-muted">{preco == null ? `Igual à loja: ${formatBRL(produto.preco)}` : "Preço próprio"}</span>
+      <Button size="sm" variant="secondary" loading={salvar.isPending} onClick={() => salvar.mutate()}>
+        Salvar
+      </Button>
+    </div>
+  );
+}
+
+function OptionalMoneyInput({ value, onChange, id, disabled, className, "aria-label": ariaLabel, "aria-invalid": ariaInvalid }: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  id?: string;
+  disabled?: boolean;
+  className?: string;
+  "aria-label"?: string;
+  "aria-invalid"?: boolean;
+}) {
+  const formatar = (preco: number | null) => preco == null ? "" : preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const [texto, setTexto] = useState(formatar(value));
+  useEffect(() => setTexto(formatar(value)), [value]);
+
+  return <div className={cn("relative", className)}>
+    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-subtle">R$</span>
+    <input
+      id={id}
+      aria-label={ariaLabel}
+      aria-invalid={ariaInvalid}
+      inputMode="numeric"
+      disabled={disabled}
+      value={texto}
+      placeholder="Igual à Loja física"
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => {
+        const digitos = e.target.value.replace(/\D/g, "").slice(0, 10);
+        if (!digitos) {
+          setTexto("");
+          onChange(null);
+          return;
+        }
+        const preco = Number(digitos) / 100;
+        setTexto(formatar(preco));
+        onChange(preco);
+      }}
+      className="h-11 w-full rounded-[10px] border border-line bg-bg-soft pl-10 pr-3 text-right font-mono text-base tabular-nums text-cream focus:border-gold focus:outline-none disabled:opacity-60"
+    />
+  </div>;
+}
+
 function ProdutoForm({
   inicial,
   dados,
+  deliveryAtivo,
   onClose,
 }: {
   inicial: Form;
   dados: Awaited<ReturnType<typeof getCardapioAdmin>>;
+  deliveryAtivo: boolean;
   onClose: () => void;
 }) {
   const [f, setF] = useState<Form>(inicial);
   const [erros, setErros] = useState<Record<string, string>>({});
+  const qc = useQueryClient();
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const gerarCodigo = useMutation({
     mutationFn: gerarCodigoBarrasInterno,
@@ -233,9 +328,14 @@ function ProdutoForm({
   });
 
   const salvar = useMutation({
-    mutationFn: () => salvarProduto(f),
+    mutationFn: () => {
+      if (deliveryAtivo) return salvarProduto(f);
+      const { precoDelivery: _precoDelivery, ...dadosSemDelivery } = f;
+      return salvarProduto(dadosSemDelivery);
+    },
     onSuccess: () => {
       toast.success(f.id ? "Produto atualizado" : "Produto criado");
+      void Promise.all([qc.invalidateQueries({ queryKey: ["cardapio-admin"] }), qc.invalidateQueries({ queryKey: ["cardapio-publico"] }), qc.invalidateQueries({ queryKey: ["produtos-balcao"] })]);
       onClose();
     },
     onError: (e) => toast.error(mensagemErro(e)),
@@ -297,7 +397,7 @@ function ProdutoForm({
           <Textarea id="p-desc" value={f.descricao} maxLength={160} onChange={(e) => set("descricao", e.target.value)} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-            <Field label={f.unidade?.toLowerCase() === "kg" ? "Preço por kg" : "Preço por unidade"} htmlFor="p-preco" erro={erros.preco}>
+            <Field label={f.unidade?.toLowerCase() === "kg" ? "Preço Loja física por kg" : "Preço Loja física por unidade"} htmlFor="p-preco" erro={erros.preco}>
             <MoneyInput id="p-preco" value={f.preco} onChange={(v) => set("preco", v)} aria-invalid={!!erros.preco} />
           </Field>
           <Field label="Setor de produção" htmlFor="p-setor" erro={erros.setorId}>
@@ -306,6 +406,9 @@ function ProdutoForm({
             </Select>
           </Field>
         </div>
+        {deliveryAtivo && <Field label={f.unidade?.toLowerCase() === "kg" ? "Preço Delivery por kg" : "Preço Delivery por unidade"} htmlFor="p-preco-delivery" erro={erros.precoDelivery} dica="Deixe em branco para usar o preço da Loja física.">
+          <OptionalMoneyInput id="p-preco-delivery" value={f.precoDelivery ?? null} onChange={(v) => set("precoDelivery", v)} aria-invalid={!!erros.precoDelivery} />
+        </Field>}
         <Field label="Categoria" htmlFor="p-cat" erro={erros.categoriaId}>
           <Select id="p-cat" value={f.categoriaId} onChange={(e) => set("categoriaId", e.target.value)}>
             {dados.categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -313,7 +416,7 @@ function ProdutoForm({
         </Field>
 
         <details className="rounded-card border border-line p-3" open>
-          <summary className="cursor-pointer text-sm font-semibold">Balcão, estoque e dados fiscais</summary>
+          <summary className="cursor-pointer text-sm font-semibold">Balcão e estoque</summary>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <Field label="Código de barras" htmlFor="p-ean" dica="Use o EAN/GTIN do fabricante ou gere um código interno Code 39 para imprimir e ler no caixa.">
               <div className="flex gap-2"><Input id="p-ean" value={f.codigoBarras ?? ""} onChange={(e) => set("codigoBarras", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} /><Button type="button" variant="secondary" loading={gerarCodigo.isPending} disabled={!!f.codigoBarras} onClick={() => gerarCodigo.mutate()}>Gerar</Button></div>
@@ -333,12 +436,6 @@ function ProdutoForm({
                 <Input id="p-minimo" type="number" min={0} step="0.001" value={f.estoqueMinimo ?? 0} onChange={(e) => set("estoqueMinimo", Number(e.target.value))} />
               </Field>
             </>}
-            <div className="sm:col-span-2"><p className="text-xs leading-relaxed text-subtle">Preencha os códigos fiscais fornecidos pelo contador. O sistema não define a tributação por conta própria.</p></div>
-            {([ ["ncm", "NCM"], ["cest", "CEST"], ["cfop", "CFOP"], ["origemIcms", "Origem ICMS"], ["cstIcms", "CST/CSOSN ICMS"], ["cstPis", "CST PIS"], ["cstCofins", "CST COFINS"] ] as const).map(([key, label]) => (
-              <Field key={key} label={label} htmlFor={`p-${key}`}>
-                <Input id={`p-${key}`} value={String(f[key] ?? "")} maxLength={12} onChange={(e) => set(key, e.target.value as never)} />
-              </Field>
-            ))}
           </div>
         </details>
 

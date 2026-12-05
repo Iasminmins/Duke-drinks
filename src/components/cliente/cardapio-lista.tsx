@@ -18,12 +18,15 @@ export function CardapioLista({
   produtos,
   onSelecionar,
   topoSticky = 64,
+  somenteVisualizar = false,
 }: {
   categorias: Categoria[];
   produtos: Produto[];
   onSelecionar: (p: Produto) => void;
   /** altura do header fixo acima das abas (px) */
   topoSticky?: number;
+  /** Exibe affordance de prévia e permite abrir produtos esgotados sem habilitar pedido. */
+  somenteVisualizar?: boolean;
 }) {
   const [busca, setBusca] = useState("");
   const [ativa, setAtiva] = useState<string | undefined>(categorias[0]?.id);
@@ -135,7 +138,7 @@ export function CardapioLista({
             </h2>
             <div className="space-y-2.5">
               {itens.map((p) => (
-                <ProductCard key={p.id} produto={p} onClick={() => onSelecionar(p)} />
+                <ProductCard key={p.id} produto={p} somenteVisualizar={somenteVisualizar} onClick={() => onSelecionar(p)} />
               ))}
             </div>
           </section>

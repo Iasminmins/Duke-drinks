@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -30,6 +30,7 @@ export function CrudSimples<T extends { id: string }, F extends object>({
   salvar,
   excluir,
   rotulo,
+  detalhe,
 }: {
   descricao: string;
   itens?: T[];
@@ -43,10 +44,12 @@ export function CrudSimples<T extends { id: string }, F extends object>({
   salvar: (f: F) => Promise<unknown>;
   excluir?: (item: T) => Promise<unknown>;
   rotulo: (item: T) => string;
+  detalhe?: (item: T) => ReactNode;
 }) {
   const [form, setForm] = useState<F | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [apagar, setApagar] = useState<T | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
 
   const salvarM = useMutation({
     mutationFn: (f: F) => salvar(f),
@@ -100,7 +103,12 @@ export function CrudSimples<T extends { id: string }, F extends object>({
             </thead>
             <tbody className="divide-y divide-line">
               {itens.map((item) => (
-                <tr key={item.id} className="hover:bg-surface-2/50">
+                <Fragment key={item.id}>
+                <tr
+                  className={`hover:bg-surface-2/50 ${detalhe ? "cursor-pointer" : ""}`}
+                  onClick={detalhe ? () => setAberto((id) => id === item.id ? null : item.id) : undefined}
+                  aria-expanded={detalhe ? aberto === item.id : undefined}
+                >
                   {colunas.map((c) => (
                     <td key={c.titulo} className={`px-4 py-3 ${c.className ?? ""}`}>{c.render(item)}</td>
                   ))}
@@ -110,7 +118,9 @@ export function CrudSimples<T extends { id: string }, F extends object>({
                         size="icon-sm"
                         variant="ghost"
                         aria-label={`Editar ${rotulo(item)}`}
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setAberto(null);
                           setErro(null);
                           setForm(paraForm(item));
                         }}
@@ -118,13 +128,19 @@ export function CrudSimples<T extends { id: string }, F extends object>({
                         <Pencil className="h-4 w-4" />
                       </Button>
                       {excluir && (
-                        <Button size="icon-sm" variant="ghost" aria-label={`Excluir ${rotulo(item)}`} onClick={() => setApagar(item)}>
+                        <Button size="icon-sm" variant="ghost" aria-label={`Excluir ${rotulo(item)}`} onClick={(e) => { e.stopPropagation(); setApagar(item); }}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
                     </div>
                   </td>
                 </tr>
+                {detalhe && aberto === item.id && (
+                  <tr className="bg-surface-2/40">
+                    <td colSpan={colunas.length + 1} className="px-5 py-4">{detalhe(item)}</td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

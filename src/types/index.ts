@@ -18,15 +18,18 @@ export interface Estabelecimento {
   horarioFuncionamento: string;
   mensagemTopo: string;
   endereco: string;
+  celularObrigatorioComanda?: boolean;
+  garcomPodeReceberPagamento?: boolean;
   /** cor de destaque da marca (#RRGGBB) */
   corPrimaria?: string;
-  modulos: { balcao: boolean; estoque: boolean; nfce: boolean };
+  modulos: { balcao: boolean; estoque: boolean; nfce: boolean; delivery?: boolean };
   fiscalCnpj?: string;
   fiscalIe?: string;
   fiscalUf?: string;
   fiscalCodigoMunicipio?: string;
   fiscalRegime?: string;
   fiscalAmbiente?: "homologacao" | "producao";
+  abasOcultasAdmin?: string[];
 }
 
 export interface Usuario {
@@ -64,6 +67,7 @@ export interface Produto {
   nome: string;
   descricao: string;
   preco: number;
+  precoDelivery?: number | null;
   categoriaId: ID;
   setorId: ID;
   imagemUrl?: string;
@@ -149,6 +153,10 @@ export interface Comanda {
   clienteNome?: string;
   /** só dígitos, com DDD (ex.: 24999998888) */
   clienteCelular?: string;
+  tipoAtendimento?: "local" | "delivery";
+  enderecoEntrega?: string;
+  statusEntrega?: "recebido" | "preparando" | "pronto" | "saiu" | "entregue";
+  formaPagamentoDelivery?: "dinheiro" | "pix" | "debito" | "credito";
 }
 
 export interface ItemAdicional {
@@ -163,6 +171,7 @@ export interface ItemPedido {
   nome: string;
   precoUnitario: number;
   quantidade: number;
+  unidade?: string;
   adicionais: ItemAdicional[];
   observacao?: string;
   setorId: ID;
@@ -174,7 +183,7 @@ export interface Pedido {
   numero: number;
   comandaId: ID;
   comandaNumero: number;
-  origem: "cliente" | "garcom";
+  origem: "cliente" | "garcom" | "delivery";
   criadoEm: ISODate;
   atualizadoEm: ISODate;
   itens: ItemPedido[];
@@ -210,6 +219,7 @@ export interface Caixa {
 export interface TicketKds {
   pedidoId: ID;
   numero: number;
+  origem: "cliente" | "garcom" | "delivery";
   comandaNumero: number;
   /** nome do dono da comanda, quando houver */
   clienteNome?: string;
@@ -261,4 +271,6 @@ export interface ResumoDashboard {
   maisVendidos: { nome: string; quantidade: number; total: number }[];
   porHora: { hora: string; total: number }[];
   porForma: { forma: FormaPagamento; total: number }[];
+  pedidosDelivery: number;
+  faturamentoDelivery: number;
 }

@@ -20,6 +20,25 @@ export default function CategoriasPage() {
       carregando={q.isLoading}
       nomeItem="Categoria"
       rotulo={(c) => c.nome}
+      detalhe={(c) => {
+        const produtos = q.data?.produtos.filter((p) => p.categoriaId === c.id) ?? [];
+        return produtos.length ? (
+          <div>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-subtle">Produtos nesta categoria</p>
+            <ul className="divide-y divide-line rounded-lg border border-line bg-bg">
+              {produtos.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">
+                  <span className="font-medium">{p.nome}</span>
+                  <span className="flex shrink-0 items-center gap-3">
+                    <span className="tabular-nums text-muted">{p.preco.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+                    {p.ativo ? <Badge tom="ok">Ativo</Badge> : <Badge>Inativo</Badge>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : <p className="text-sm text-muted">Nenhum produto cadastrado nesta categoria.</p>;
+      }}
       colunas={[
         { titulo: "Ordem", render: (c) => <span className="font-display text-xl text-gold">{c.ordem}</span>, className: "w-20" },
         { titulo: "Nome", render: (c) => <span className="font-medium">{c.nome}</span> },

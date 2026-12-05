@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Ban, Banknote, Undo2 } from "lucide-react";
+import { Ban, Banknote, Pencil, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -12,7 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PagamentoDialog } from "./pagamento-dialog";
 import { EstornoDialog } from "./estorno-dialog";
-import { ajustarComanda, cancelarComanda } from "@/services/comandas.service";
+import { ajustarComanda, cancelarComanda, reabrirComanda } from "@/services/comandas.service";
+import { cancelarItem, editarQuantidadeItem } from "@/services/pedidos.service";
 import { useSession } from "@/stores/session";
 import { FORMA_LABEL } from "@/lib/labels";
 import { formatBRL, formatHora } from "@/lib/format";
@@ -33,10 +36,14 @@ export function ComandaDetalhe({
   somenteLeitura?: boolean;
 }) {
   const usuario = useSession((s) => s.usuario)!;
+  const router = useRouter();
+  const qc = useQueryClient();
   const [pagar, setPagar] = useState(false);
   const [estornar, setEstornar] = useState<Pagamento | null>(null);
   const [cancelar, setCancelar] = useState(false);
+  const [itemParaCancelar, setItemParaCancelar] = useState<{ pedidoId: string; itemId: string; nome: string } | null>(null);
   const [desconto, setDesconto] = useState(comanda.desconto);
+  const [edicoes, setEdicoes] = useState<Record<string, number>>({});
   useEffect(() => {
     setDesconto(comanda.desconto);
   }, [comanda.id, comanda.desconto]);
@@ -47,6 +54,14 @@ export function ComandaDetalhe({
 
   const ajustar = useMutation({
     mutationFn: (a: { cobrarTaxaServico?: boolean; desconto?: number }) => ajustarComanda(comanda.id, a),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        qc.invalidateQueries({ queryKey: ["comandas-ativas"] }),
+        qc.invalidateQueries({ queryKey: ["historico"] }),
+      ]);
+      toast.success("Comanda atualizada");
+    },
     onError: (e) => toast.error(mensagemErro(e)),
   });
   const cancelarM = useMutation({
@@ -58,7 +73,32 @@ export function ComandaDetalhe({
     onError: (e) => toast.error(mensagemErro(e)),
   });
 
-  const itens = comanda.pedidos.flatMap((p) => p.itens);
+  const atualizarItem = useMutation({
+    mutationFn: ({ pedidoId, itemId, quantidade }: { pedidoId: string; itemId: string; quantidade: number }) => editarQuantidadeItem(pedidoId, itemId, quantidade),
+    onSuccess: async () => {
+      setEdicoes({});
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-ativas"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
+      toast.success("Quantidade atualizada");
+    },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+  const removerItem = useMutation({
+    mutationFn: ({ pedidoId, itemId }: { pedidoId: string; itemId: string }) => cancelarItem(pedidoId, itemId),
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-ativas"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
+      toast.success("Item cancelado; o estoque foi atualizado");
+    },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+  const retomar = useMutation({
+    mutationFn: () => reabrirComanda(comanda.id),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["comandas-caixa"] });
+      router.push(`/garcom/comanda/${comanda.numero}/pedido`);
+    },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+  const itens = comanda.pedidos.flatMap((p) => p.itens.map((i) => ({ ...i, pedidoId: p.id })));
 
   return (
     <div className="flex h-full flex-col">
@@ -76,7 +116,34 @@ export function ComandaDetalhe({
 
       <div className="flex-1 overflow-y-auto p-4 lg:px-6">
         {/* itens */}
-        <table className="w-full text-sm">
+        <ul className="space-y-2 xl:hidden">
+          {itens.map((i) => (
+            <li key={i.id} className={cn("rounded-lg border border-line bg-surface p-3", i.status === "cancelado" && "opacity-60")}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className={cn("break-words text-sm font-semibold", i.status === "cancelado" && "text-subtle line-through")}>{i.nome}</p>
+                  {i.adicionais.length > 0 && <p className="mt-0.5 break-words text-xs text-muted">+ {i.adicionais.map((a) => `${a.nome} (${formatBRL(a.preco)})`).join(", ")}</p>}
+                </div>
+                <b className="shrink-0 text-right tabular-nums">{formatBRL(totalItem(i))}</b>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                <span className="font-semibold tabular-nums">{i.unidade?.toLowerCase() === "kg" ? `${Number(i.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg` : `${i.quantidade}×`}</span>
+                <span>{formatBRL(i.precoUnitario)}{i.unidade?.toLowerCase() === "kg" ? "/kg" : ""} cada</span>
+                {i.status === "cancelado" && <span className="font-semibold text-danger-fg">Cancelado</span>}
+              </div>
+              {editavel && i.status !== "cancelado" && <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
+                <input aria-label={`Editar quantidade de ${i.nome}`} type="number" min="0.001" max="50" step={i.unidade?.toLowerCase() === "kg" ? "0.001" : "1"}
+                  value={edicoes[i.id] ?? i.quantidade} onChange={(e) => setEdicoes((x) => ({ ...x, [i.id]: Number(e.target.value) }))}
+                  className="h-11 min-w-0 w-full rounded-lg border border-line bg-surface px-2 text-right tabular-nums" />
+                <Button className="h-11 min-w-11" size="sm" variant="secondary" aria-label={`Salvar quantidade de ${i.nome}`} disabled={atualizarItem.isPending || edicoes[i.id] === undefined || edicoes[i.id] === i.quantidade}
+                  onClick={() => atualizarItem.mutate({ pedidoId: i.pedidoId, itemId: i.id, quantidade: edicoes[i.id] })}><Save className="h-4 w-4" /></Button>
+                {i.status !== "entregue" && <Button className="h-11 min-w-11" size="sm" variant="ghost" aria-label={`Cancelar ${i.nome}`} disabled={removerItem.isPending}
+                  onClick={() => setItemParaCancelar({ pedidoId: i.pedidoId, itemId: i.id, nome: i.nome })}><Ban className="h-4 w-4" /></Button>}
+              </div>}
+            </li>
+          ))}
+        </ul>
+        <table className="hidden w-full text-sm xl:table">
           <caption className="sr-only">Itens da comanda</caption>
           <thead>
             <tr className="text-left text-xs uppercase tracking-wider text-subtle">
@@ -84,18 +151,30 @@ export function ComandaDetalhe({
               <th className="pb-2 font-medium">Item</th>
               <th className="pb-2 text-right font-medium">Unit.</th>
               <th className="pb-2 text-right font-medium">Total</th>
+              {editavel && <th className="pb-2 text-right font-medium">Ajustar</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {itens.map((i) => (
               <tr key={i.id} className={cn(i.status === "cancelado" && "text-subtle line-through")}>
-                <td className="py-2 pr-2 font-semibold tabular-nums">{i.quantidade}×</td>
+                <td className="py-2 pr-2 font-semibold tabular-nums">{i.unidade?.toLowerCase() === "kg" ? `${Number(i.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg` : `${i.quantidade}×`}</td>
                 <td className="py-2">
                   {i.nome}
                   {i.adicionais.length > 0 && <span className="block text-xs text-muted">+ {i.adicionais.map((a) => `${a.nome} (${formatBRL(a.preco)})`).join(", ")}</span>}
                 </td>
-                <td className="py-2 text-right tabular-nums text-muted">{formatBRL(i.precoUnitario)}</td>
+                <td className="py-2 text-right tabular-nums text-muted">{formatBRL(i.precoUnitario)}{i.unidade?.toLowerCase() === "kg" ? "/kg" : ""}</td>
                 <td className="py-2 text-right tabular-nums">{formatBRL(totalItem(i))}</td>
+                {editavel && <td className="py-2 pl-2 text-right">
+                  {i.status !== "cancelado" && <div className="flex justify-end gap-1">
+                    <input aria-label={`Editar quantidade de ${i.nome}`} type="number" min="0.001" max="50" step={i.unidade?.toLowerCase() === "kg" ? "0.001" : "1"}
+                      value={edicoes[i.id] ?? i.quantidade} onChange={(e) => setEdicoes((x) => ({ ...x, [i.id]: Number(e.target.value) }))}
+                      className="h-9 w-20 rounded-lg border border-line bg-surface px-2 text-right tabular-nums" />
+                    <Button size="sm" variant="secondary" aria-label="Salvar quantidade" disabled={atualizarItem.isPending || edicoes[i.id] === undefined || edicoes[i.id] === i.quantidade}
+                      onClick={() => atualizarItem.mutate({ pedidoId: i.pedidoId, itemId: i.id, quantidade: edicoes[i.id] })}><Save className="h-4 w-4" /></Button>
+                    {i.status !== "entregue" && <Button size="sm" variant="ghost" aria-label="Cancelar item" disabled={removerItem.isPending}
+                      onClick={() => setItemParaCancelar({ pedidoId: i.pedidoId, itemId: i.id, nome: i.nome })}><Ban className="h-4 w-4" /></Button>}
+                  </div>}
+                </td>}
               </tr>
             ))}
           </tbody>
@@ -183,6 +262,7 @@ export function ComandaDetalhe({
 
       {editavel && (
         <div className="flex gap-2 border-t border-line p-4 lg:px-6">
+          {comanda.status === "aberta" ? <Link href={`/garcom/comanda/${comanda.numero}/pedido`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-line px-3 text-sm font-semibold hover:bg-surface"><Pencil className="h-4 w-4" />Adicionar item</Link> : <Button variant="secondary" disabled={retomar.isPending} loading={retomar.isPending} onClick={() => retomar.mutate()}><Pencil className="h-4 w-4" />Adicionar item</Button>}
           {comanda.pagamentos.every((p) => p.estornado) && (
             <Button variant="ghost" onClick={() => setCancelar(true)} aria-label="Cancelar comanda">
               <Ban className="h-4 w-4" /> <span className="hidden sm:inline">Cancelar</span>
@@ -205,6 +285,16 @@ export function ComandaDetalhe({
         titulo={`Cancelar comanda da mesa ${comanda.numero}?`}
         descricao="A comanda não entra no faturamento. Use só para comandas abertas por engano."
         confirmar="Cancelar comanda"
+      />
+      <ConfirmDialog
+        open={!!itemParaCancelar}
+        onClose={() => setItemParaCancelar(null)}
+        onConfirm={() => itemParaCancelar && removerItem.mutate(itemParaCancelar, { onSuccess: () => setItemParaCancelar(null) })}
+        loading={removerItem.isPending}
+        perigo
+        titulo={`Cancelar ${itemParaCancelar?.nome ?? "item"}?`}
+        descricao="O item será retirado da conta e, se controlar estoque, a quantidade voltará ao saldo."
+        confirmar="Cancelar item"
       />
     </div>
   );

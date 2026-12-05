@@ -7,7 +7,7 @@ import { useSession } from "@/stores/session";
 import type { Papel } from "@/types";
 
 /** protege rotas da equipe por papel (admin sempre tem acesso) */
-export function RoleGuard({ papeis, children }: { papeis: Papel[]; children: ReactNode }) {
+export function RoleGuard({ papeis, children, caixaSomenteComandas = false }: { papeis: Papel[]; children: ReactNode; caixaSomenteComandas?: boolean }) {
   const router = useRouter();
   const path = usePathname();
   const { usuario, expiraEm, sair } = useSession();
@@ -19,7 +19,7 @@ export function RoleGuard({ papeis, children }: { papeis: Papel[]; children: Rea
   }, []);
 
   const expirou = !!expiraEm && Date.now() > expiraEm;
-  const permitido = !!usuario && !expirou && (usuario.papel === "admin" || papeis.includes(usuario.papel));
+  const permitido = !!usuario && !expirou && (usuario.papel === "admin" || papeis.includes(usuario.papel) || (caixaSomenteComandas && usuario.papel === "caixa" && path.startsWith("/garcom/comanda/")));
 
   useEffect(() => {
     if (!hidratado) return;

@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Tabs } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/layout/page-header";
 import { getEstabelecimento, getEstadoFiscal } from "@/services/config.service";
 import { emitirNfce, estornarVendaBalcao, listarProdutosBalcao, listarVendasBalcao, registrarVendaBalcao, type ProdutoEstoque } from "@/services/balcao.service";
@@ -31,6 +32,7 @@ const quantidadeDigitada = (v: string) => {
 };
 const passo = (p: ProdutoEstoque) => p.unidade?.toLowerCase() === "kg" ? 0.1 : 1;
 const qtdFormatada = (q: number, unidade: string) => unidade.toLowerCase() === "kg" ? peso(q) : String(q);
+const precoNoCanal = (p: ProdutoEstoque, canal: "loja_fisica" | "delivery") => canal === "delivery" ? p.precoDelivery ?? p.preco : p.preco;
 
 export default function BalcaoPage() {
   const qc = useQueryClient();
@@ -43,6 +45,8 @@ export default function BalcaoPage() {
   const [cameraAberta, setCameraAberta] = useState(false);
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
   const [forma, setForma] = useState<FormaPagamento>("dinheiro");
+  const [canalVenda, setCanalVenda] = useState<"loja_fisica" | "delivery">("loja_fisica");
+  const deliveryAtivo = !!estQ.data && estQ.data.modulos?.delivery === true;
   const [recebido, setRecebido] = useState(0);
   const [desconto, setDesconto] = useState(0);
   const [emitirFiscal, setEmitirFiscal] = useState(false);
@@ -53,7 +57,10 @@ export default function BalcaoPage() {
   const [vendaParaImprimir, setVendaParaImprimir] = useState<VendaBalcao | null>(null);
   const [vendaParaEstornar, setVendaParaEstornar] = useState<VendaBalcao | null>(null);
   const [motivoEstorno, setMotivoEstorno] = useState("");
-  const totalBruto = round2(carrinho.reduce((s, l) => s + l.produto.preco * l.quantidade, 0));
+  useEffect(() => {
+    if (!deliveryAtivo) setCanalVenda("loja_fisica");
+  }, [deliveryAtivo]);
+  const totalBruto = round2(carrinho.reduce((s, l) => s + round2(precoNoCanal(l.produto, canalVenda) * l.quantidade), 0));
   const total = round2(totalBruto - Math.min(Math.max(desconto, 0), totalBruto));
   const temPesoPendente = carrinho.some((l) => l.produto.unidade?.toLowerCase() === "kg" && l.quantidade <= 0);
   const sugestoes = useMemo(() => {
@@ -139,7 +146,7 @@ export default function BalcaoPage() {
           localStorage.setItem(storageKey, JSON.stringify({ requestKey: chaveVenda.current }));
         } catch { chaveVenda.current = crypto.randomUUID(); }
       }
-      const venda = await registrarVendaBalcao({ itens: carrinho.map((l) => ({ produtoId: l.produto.id, quantidade: l.quantidade })), forma,
+      const venda = await registrarVendaBalcao({ itens: carrinho.map((l) => ({ produtoId: l.produto.id, quantidade: l.quantidade })), forma, canal: canalVenda,
         valorRecebido: forma === "dinheiro" ? recebido : undefined, desconto, emitirNfce: emitirFiscal, clienteNome, clienteDocumento, requestKey: chaveVenda.current });
       let fiscalError: string | null = null;
       if (venda.fiscal) {
@@ -150,7 +157,7 @@ export default function BalcaoPage() {
     },
     onSuccess: ({ venda, fiscalError }) => {
       setVendaParaImprimir(venda);
-      setCarrinho([]); setDesconto(0); setRecebido(0); setEmitirFiscal(false); setClienteNome(""); setClienteDocumento("");
+      setCarrinho([]); setDesconto(0); setRecebido(0); setEmitirFiscal(false); setClienteNome(""); setClienteDocumento(""); setCanalVenda("loja_fisica");
       try { localStorage.removeItem(`comandou:tentativa-venda:${window.location.hostname}`); } catch { /* armazenamento opcional */ }
       chaveVenda.current = null;
       void qc.invalidateQueries({ queryKey: ["produtos-balcao"] });
@@ -159,6 +166,7 @@ export default function BalcaoPage() {
       toast.success(`Venda #${venda.numero} registrada`);
       if (fiscalError) toast.error("Venda salva. NFC-e pendente: avise o administrador para conferir a configuração fiscal e tente novamente.");
       else if (venda.fiscal?.status === "autorizado") toast.success(`NFC-e ${venda.fiscal.numero ?? "autorizada"}`);
+      else if (venda.fiscal) toast.warning(`Venda salva. NFC-e ${venda.fiscal.status}; confira os dados e tente novamente se necessário.`);
     },
     onError: (e) => toast.error(mensagemErro(e)),
   });
@@ -208,7 +216,7 @@ export default function BalcaoPage() {
           </div>
           {termo && <div className="mt-2 divide-y divide-line rounded-lg border border-line bg-bg-soft">
             {sugestoes.map((p) => <button key={p.id} disabled={p.esgotado} onClick={() => adicionar(p)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60">
-              <span className="min-w-0 flex-1"><b className="block truncate text-sm">{p.nome}{p.esgotado && " · Indisponível"}</b><small className="text-subtle">{p.codigoBarras || "Sem código"} · {p.estoque ?? 0} {p.unidade ?? "un"} em estoque</small></span><b>{formatBRL(p.preco)} / {p.unidade?.toLowerCase() === "kg" ? "kg" : p.unidade ?? "un"}</b>
+              <span className="min-w-0 flex-1"><b className="block truncate text-sm">{p.nome}{p.esgotado && " · Indisponível"}</b><small className="text-subtle">{p.codigoBarras || "Sem código"} · {p.estoque ?? 0} {p.unidade ?? "un"} em estoque</small></span><b>{formatBRL(precoNoCanal(p, canalVenda))} / {p.unidade?.toLowerCase() === "kg" ? "kg" : p.unidade ?? "un"}</b>
             </button>)}
             {!sugestoes.length && <p className="p-3 text-sm text-muted">Nenhum produto encontrado.</p>}
           </div>}
@@ -221,7 +229,7 @@ export default function BalcaoPage() {
               const unidade = p.unidade ?? "un";
               const incremento = passo(p);
               return <li key={p.id} className="flex flex-wrap items-center gap-3 p-4">
-                <div className="min-w-0 flex-1"><b className="block truncate">{p.nome}</b><span className="text-xs text-muted">{porPeso ? `${formatBRL(p.preco)} por kg` : `${formatBRL(p.preco)} / ${unidade}`}</span></div>
+                <div className="min-w-0 flex-1"><b className="block truncate">{p.nome}</b><span className="text-xs text-muted">{porPeso ? `${formatBRL(precoNoCanal(p, canalVenda))} por kg` : `${formatBRL(precoNoCanal(p, canalVenda))} / ${unidade}`}</span></div>
                 <div className="flex items-center gap-1">
                   <Button size="icon-sm" variant="secondary" aria-label={`Diminuir ${porPeso ? "100 gramas de " : "uma unidade de "}${p.nome}`} onClick={() => alterar(p.id, Math.round((q - incremento) * 1000) / 1000)}><Minus className="h-4 w-4" /></Button>
                   <label className="sr-only" htmlFor={`qtd-${p.id}`}>{porPeso ? `Peso em kg de ${p.nome}` : `Quantidade de ${p.nome}`}</label>
@@ -238,7 +246,7 @@ export default function BalcaoPage() {
                   {porPeso && <span className="text-xs text-muted">kg</span>}
                 </div>
                 {errosPeso[p.id] && <p className="w-full text-right text-xs text-red" role="alert">{errosPeso[p.id]}</p>}
-                <b className="w-24 text-right tabular-nums">{formatBRL(p.preco * q)}</b><Button size="icon-sm" variant="ghost" aria-label={`Remover ${p.nome}`} onClick={() => alterar(p.id, -1)}><Trash2 className="h-4 w-4" /></Button>
+                <b className="w-24 text-right tabular-nums">{formatBRL(precoNoCanal(p, canalVenda) * q)}</b><Button size="icon-sm" variant="ghost" aria-label={`Remover ${p.nome}`} onClick={() => alterar(p.id, -1)}><Trash2 className="h-4 w-4" /></Button>
               </li>;
             })}</ul>}
         </Card>
@@ -246,18 +254,21 @@ export default function BalcaoPage() {
       <Card className="h-fit p-4">
         <div className="flex items-center gap-2 font-semibold"><ShoppingCart className="h-5 w-5 text-gold" /> Finalizar venda</div>
         <div className="mt-4 space-y-3">
+          {deliveryAtivo && <Field label="Tipo de venda">
+            <Tabs valor={canalVenda} onChange={setCanalVenda} disabled={vender.isPending || vender.isError} className="flex w-full" opcoes={[{ valor: "loja_fisica", label: "Loja física" }, { valor: "delivery", label: "Delivery" }]} />
+          </Field>}
           <div className="flex justify-between text-sm text-muted"><span>Subtotal</span><span>{formatBRL(totalBruto)}</span></div>
           <Field label="Desconto (R$)" htmlFor="venda-desconto"><Input id="venda-desconto" type="number" min="0" max={totalBruto} step="0.01" value={desconto} onChange={(e) => setDesconto(Number(e.target.value))} /></Field>
           <div className="flex justify-between border-t border-line pt-3 text-xl font-bold"><span>Total</span><span>{formatBRL(total)}</span></div>
           <Field label="Forma de pagamento" htmlFor="venda-forma"><Select id="venda-forma" value={forma} onChange={(e) => setForma(e.target.value as FormaPagamento)}>{FORMAS.map((f) => <option key={f} value={f}>{FORMA_LABEL[f]}</option>)}</Select></Field>
           {forma === "dinheiro" && <Field label="Valor recebido" htmlFor="venda-recebido"><Input id="venda-recebido" type="number" min={total} step="0.01" value={recebido} onChange={(e) => setRecebido(Number(e.target.value))} /></Field>}
           {forma === "dinheiro" && recebido > total && <div className="flex justify-between rounded-lg bg-surface p-3 text-sm"><span>Troco</span><b>{formatBRL(recebido - total)}</b></div>}
-          {estQ.data?.modulos?.nfce && <label className="flex items-center gap-3 rounded-lg border border-line p-3 text-sm"><input type="checkbox" checked={emitirFiscal} onChange={(e) => setEmitirFiscal(e.target.checked)} /> Emitir NFC-e nesta venda</label>}
+          {estQ.data?.modulos?.nfce && <label className="flex items-center gap-3 rounded-lg border border-line p-3 text-sm"><input type="checkbox" checked={emitirFiscal} onChange={(e) => setEmitirFiscal(e.target.checked)} /> Emitir NFC-e ao registrar esta venda</label>}
           {emitirFiscal && <div className="space-y-3 rounded-lg border border-line p-3"><p className="text-xs text-muted">Identificação do consumidor (opcional)</p><Input placeholder="Nome do consumidor" value={clienteNome} onChange={(e) => setClienteNome(e.target.value)} /><Input placeholder="CPF ou CNPJ" inputMode="numeric" value={clienteDocumento} onChange={(e) => setClienteDocumento(e.target.value.replace(/\D/g, "").slice(0, 14))} />
             {fiscalQ.isLoading ? <p className="text-xs text-muted">Verificando configuração fiscal…</p> : fiscalQ.data?.ausentes.length ? <p className="text-sm text-warn">Configuração fiscal pendente. Avise o administrador: falta {fiscalQ.data.ausentes.join(", ")}. A venda será salva e a NFC-e ficará pendente.</p> : <p className="text-xs text-muted">Ambiente: {fiscalQ.data?.ambiente === "producao" ? "Produção" : "Homologação"}. Se a Focus estiver indisponível, a venda fica salva e você pode tentar emitir depois.</p>}
           </div>}
           <Button block size="lg" disabled={!carrinho.length || total <= 0 || (forma === "dinheiro" && recebido < total)} loading={vender.isPending} onClick={() => vender.mutate()}>
-            {vender.isError ? "Tentar novamente · mesma venda" : "Registrar venda"} · {formatBRL(total)}
+            {vender.isError ? "Tentar novamente · mesma venda" : emitirFiscal ? "Registrar venda e emitir NFC-e" : "Registrar venda"} · {formatBRL(total)}
           </Button>
           {vender.isError && <button className="w-full text-xs text-muted underline" onClick={() => {
             if (!window.confirm("Confira Vendas recentes antes de continuar. Só inicie outra venda se a tentativa anterior não estiver registrada. Deseja limpar a tentativa pendente?")) return;
@@ -277,7 +288,7 @@ export default function BalcaoPage() {
         <b>{formatBRL(v.total)}</b>
         {v.status === "cancelada" ? <span className="rounded-full bg-red-soft px-2 py-1 text-xs text-danger-fg">Estornada</span> : <>
           {!v.fiscal && !v.caixaFechado && <Button size="sm" variant="danger" onClick={() => setVendaParaEstornar(v)}><Undo2 className="h-4 w-4" /> Estornar</Button>}
-          <Button size="sm" variant="secondary" onClick={() => setVendaParaImprimir(v)}><Printer className="h-4 w-4" /> Comprovante</Button>
+          <Button size="sm" variant="secondary" onClick={() => setVendaParaImprimir(v)}><Printer className="h-4 w-4" /> {v.fiscal?.status === "autorizado" ? "NFC-e + comprovante" : "Comprovante"}</Button>
         </>}
         {v.motivoCancelamento && <span className="w-full text-xs text-muted">Motivo do estorno: {v.motivoCancelamento}</span>}
         {v.fiscal && <span className={v.fiscal.status === "autorizado" ? "text-ok" : "text-warn"}>NFC-e: {v.fiscal.status}{v.fiscal.numero ? ` · ${v.fiscal.numero}` : ""} · estorno requer cancelamento fiscal</span>}
@@ -326,6 +337,12 @@ export default function BalcaoPage() {
         .comprovante-totais, .comprovante-pagamento { padding: 7px 0; border-bottom: 1px dashed #777; }
         .comprovante-totais p, .comprovante-pagamento p { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
         .comprovante-totais .comprovante-total { font-size: 14px; border-top: 1px solid #333; padding-top: 5px; margin-top: 5px; }
+        .comprovante-fiscal { padding: 7px 0; border-bottom: 1px dashed #777; text-align: center; font-size: 8px; overflow-wrap: anywhere; }
+        .comprovante-fiscal p { margin: 3px 0; }
+        .comprovante-fiscal-titulo { display: block; font-size: 12px; }
+        .comprovante-fiscal-chave, .comprovante-fiscal-link { text-align: left; word-break: break-all; }
+        .comprovante-fiscal-qr { display: grid; justify-items: center; margin-top: 6px; }
+        .comprovante-fiscal-qr svg { width: 32mm; height: 32mm; }
         .comprovante-pagamento .comprovante-obrigado { display: block; text-align: center; margin-top: 10px; font-weight: 700; }
       }
     `}</style>

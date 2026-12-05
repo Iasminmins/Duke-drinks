@@ -55,7 +55,9 @@ export const COMANDA_SQL = `
          c.fechada_em as "fechadaEm", c.fechada_por as "fechadaPor",
          c.cobrar_taxa_servico as "cobrarTaxaServico", c.desconto,
          c.chamando_garcom as "chamandoGarcom", c.chamado_em as "chamadoEm",
-         c.cliente_nome as "clienteNome", c.cliente_celular as "clienteCelular"
+         c.cliente_nome as "clienteNome", c.cliente_celular as "clienteCelular",
+         c.tipo_atendimento as "tipoAtendimento", c.endereco_entrega as "enderecoEntrega",
+           c.status_entrega as "statusEntrega", c.forma_pagamento_delivery as "formaPagamentoDelivery"
   from comandas c left join mesas m on m.id = c.mesa_id`;
 
 export async function getTaxaServico(c: Q): Promise<number> {
@@ -77,9 +79,9 @@ export async function carregarPedidos(c: Q, comandaIds: string[]): Promise<Pedid
   if (!pedidos.length) return [];
   const itens = await query<Omit<ItemPedido, "adicionais"> & { pedidoId: string }>(
     `select i.id, i.pedido_id as "pedidoId", i.produto_id as "produtoId", i.nome,
-            i.preco_unitario as "precoUnitario", i.quantidade, i.observacao,
+            i.preco_unitario as "precoUnitario", i.quantidade, pr.unidade, i.observacao,
             i.setor_id as "setorId", i.status
-     from itens_pedido i where i.pedido_id = any($1) order by i.seq`,
+     from itens_pedido i join produtos pr on pr.id=i.produto_id where i.pedido_id = any($1) order by i.seq`,
     [pedidos.map((p) => p.id)],
     c,
   );

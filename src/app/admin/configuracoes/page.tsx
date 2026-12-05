@@ -15,6 +15,7 @@ import { mensagemErro } from "@/lib/errors";
 import type { Estabelecimento } from "@/types";
 import { Switch } from "@/components/ui/switch";
 import { MODELO_POR_TIPO, TIPOS_NEGOCIO, type TipoNegocio } from "@/lib/planos";
+import { ADMIN_NAV } from "@/components/layout/admin-navigation";
 
 const schema = z.object({
   nome: z.string().trim().min(2, "Informe o nome"),
@@ -132,6 +133,14 @@ export default function ConfiguracoesPage() {
           <Field label="Mensagem do topo do cardápio" htmlFor="e-msg" erro={erros.mensagemTopo} dica={`${f.mensagemTopo.length}/80`} className="sm:col-span-2">
             <Input id="e-msg" maxLength={80} value={f.mensagemTopo} onChange={(e) => set({ mensagemTopo: e.target.value })} />
           </Field>
+          <label className="flex items-center gap-4 rounded-lg border border-line p-3 sm:col-span-2">
+            <span className="flex-1"><b className="block text-sm">Exigir celular na comanda</b><span className="text-xs text-subtle">Quando desligado, o celular pode ficar em branco; se preenchido, ainda precisa ser válido.</span></span>
+            <Switch checked={f.celularObrigatorioComanda ?? true} onChange={(v) => set({ celularObrigatorioComanda: v })} />
+          </label>
+          <label className="flex items-center gap-4 rounded-lg border border-line p-3 sm:col-span-2">
+            <span className="flex-1"><b className="block text-sm">Permitir cobrança na mesa pelo garçom</b><span className="text-xs text-subtle">O pagamento será lançado no caixa aberto e ficará registrado no nome do garçom. Estornos continuam com o caixa ou administrador.</span></span>
+            <Switch checked={f.garcomPodeReceberPagamento ?? false} onChange={(v) => set({ garcomPodeReceberPagamento: v })} />
+          </label>
           <Field label="Endereço" htmlFor="e-end" className="sm:col-span-2">
             <Textarea id="e-end" value={f.endereco} onChange={(e) => set({ endereco: e.target.value })} />
           </Field>
@@ -196,11 +205,12 @@ export default function ConfiguracoesPage() {
             ["balcao", "Caixa de balcão", "Venda rápida por código de barras ou busca de produto."],
             ["estoque", "Gestão de estoque", "Entradas, saídas e saldo mínimo por produto."],
             ["nfce", "Emissão de NFC-e", "Emissão de cupom fiscal integrado à Focus NFe."],
+            ["delivery", "Delivery", "Pedidos, acompanhamento e preços próprios para entregas."],
           ] as const).map(([key, titulo, descricao]) => (
             <label key={key} className="flex items-center gap-4 rounded-lg border border-line p-3">
               <span className="flex-1"><b className="block text-sm">{titulo}</b><span className="text-xs text-subtle">{descricao}</span></span>
               <Switch checked={f.modulos?.[key] ?? false} onChange={(v) => {
-                const atual = f.modulos ?? { balcao: false, estoque: false, nfce: false };
+                const atual = { ...{ balcao: false, estoque: false, nfce: false, delivery: false }, ...(f.modulos ?? {}) };
                 const modulos = { ...atual, [key]: v };
                 if (key === "nfce" && v) modulos.balcao = true;
                 if (key === "balcao" && !v) modulos.nfce = false;
@@ -209,6 +219,28 @@ export default function ConfiguracoesPage() {
             </label>
           ))}
           <div className="flex justify-end pt-2"><Button loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar recursos</Button></div>
+        </div>
+      </Card>
+
+      <Card className="xl:col-span-2">
+        <CardHeader><CardTitle>Abas do menu lateral</CardTitle></CardHeader>
+        <div className="space-y-3 p-4">
+          <p className="text-sm text-muted">Escolha quais atalhos aparecem no menu da administração. Isso não altera permissões nem o acesso dos funcionários. Configurações continua sempre visível.</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {ADMIN_NAV.flatMap((item) => item.somenteGrupo
+              ? (item.filhos ?? []).map((filho) => ({ href: filho.href, label: `${item.label}: ${filho.label}` }))
+              : [{ href: item.href, label: item.label }])
+              .filter((item) => item.href !== "/admin/configuracoes")
+              .map((item) => <label key={item.href} className="flex min-h-11 items-center gap-3 rounded-lg border border-line p-3 text-sm">
+                <Switch checked={!(f.abasOcultasAdmin ?? []).includes(item.href)} onChange={(visivel) => {
+                  const ocultas = new Set(f.abasOcultasAdmin ?? []);
+                  if (visivel) ocultas.delete(item.href); else ocultas.add(item.href);
+                  set({ abasOcultasAdmin: [...ocultas] });
+                }} />
+                <span className="flex-1">{item.label}</span>
+              </label>)}
+          </div>
+          <div className="flex justify-end"><Button loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar menu lateral</Button></div>
         </div>
       </Card>
 

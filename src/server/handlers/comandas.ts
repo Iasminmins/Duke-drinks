@@ -95,7 +95,7 @@ export async function pedirConta(ctx: Ctx, comandaId: string, codigo?: string): 
 
 /** devolve a comanda para "aberta" (cliente quer pedir mais depois de pedir a conta) */
 export async function reabrirComanda(ctx: Ctx, comandaId: string): Promise<void> {
-  exigir(ctx, "garcom");
+  exigir(ctx, "garcom", "caixa");
   const r = await um(
     `update comandas set status = 'aberta' where id = $1 and status = 'aguardando_pagamento' returning id`,
     [comandaId],
@@ -108,7 +108,7 @@ export async function ajustarComanda(
   comandaId: string,
   ajustes: { cobrarTaxaServico?: boolean; desconto?: number },
 ): Promise<void> {
-  exigir(ctx, "caixa");
+  exigir(ctx, "garcom", "caixa");
   const cm = await comandaPorId(pool(), String(comandaId));
   if (!cm) throw new ServiceError("Comanda não encontrada", "NAO_ENCONTRADO");
   if (cm.status === "fechada" || cm.status === "cancelada") {
@@ -146,18 +146,21 @@ export async function cancelarComanda(ctx: Ctx, comandaId: string, _usuarioId?: 
   });
 }
 
-function validarDados(nome: unknown, celular: unknown) {
+async function validarDados(nome: unknown, celular: unknown) {
   const n = String(nome ?? "").trim();
   if (n.length < 2) throw new ServiceError("Informe seu nome");
   const cel = normalizarCelular(String(celular ?? ""));
-  if (!cel) throw new ServiceError("Celular inválido. Use DDD + número, ex.: (24) 99999-8888");
+  const bruto = String(celular ?? "").trim();
+  const config = await um<{ obrigatorio: boolean }>(`select celular_obrigatorio_comanda as obrigatorio from estabelecimento limit 1`);
+  if (bruto && !cel) throw new ServiceError("Celular inválido. Use DDD + número, ex.: (24) 99999-8888");
+  if ((config?.obrigatorio ?? true) && !cel) throw new ServiceError("Informe o celular com DDD, ex.: (24) 99999-8888");
   return { nome: n, celular: cel };
 }
 
 /** garçom/caixa corrige ou completa nome e celular da comanda */
 export async function atualizarCliente(ctx: Ctx, comandaId: string, nome: string, celular: string): Promise<void> {
   exigir(ctx, "garcom", "caixa");
-  const v = validarDados(nome, celular);
+  const v = await validarDados(nome, celular);
   const r = await um(
     `update comandas set cliente_nome = $2, cliente_celular = $3 where id = $1 returning id`,
     [comandaId, v.nome, v.celular],
@@ -175,6 +178,6 @@ export async function identificarCliente(
 ): Promise<void> {
   const cm = await autorizar({ ...ctx, sessao: null }, comandaId, codigo);
   if (cm.status !== "aberta") throw new ServiceError("Comanda não está aberta", "PROIBIDO");
-  const v = validarDados(nome, celular);
+  const v = await validarDados(nome, celular);
   await query(`update comandas set cliente_nome = $2, cliente_celular = $3 where id = $1`, [cm.id, v.nome, v.celular]);
 }

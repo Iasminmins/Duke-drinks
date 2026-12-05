@@ -7,7 +7,7 @@ import { round2, uid } from "@/lib/utils";
 
 export interface ItemCarrinho {
   id: string;
-  produto: Pick<Produto, "id" | "nome" | "preco">;
+  produto: Pick<Produto, "id" | "nome" | "preco" | "unidade">;
   quantidade: number;
   adicionais: Pick<Adicional, "id" | "nome" | "preco">[];
   observacao?: string;
@@ -22,6 +22,7 @@ interface CartState {
   setDono: (dono: string) => void;
   adicionar: (item: Omit<ItemCarrinho, "id">) => void;
   alterarQuantidade: (id: string, delta: number) => void;
+  definirQuantidade: (id: string, quantidade: number) => void;
   remover: (id: string) => void;
   limpar: () => void;
 }
@@ -51,6 +52,7 @@ export const useCart = create<CartState>()(
             .map((i) => (i.id === id ? { ...i, quantidade: i.quantidade + delta } : i))
             .filter((i) => i.quantidade > 0),
         })),
+      definirQuantidade: (id, quantidade) => set((s) => ({ itens: s.itens.map((i) => i.id === id ? { ...i, quantidade } : i) })),
       remover: (id) => set((s) => ({ itens: s.itens.filter((i) => i.id !== id) })),
       limpar: () => set({ itens: [] }),
     }),

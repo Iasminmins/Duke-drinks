@@ -12,7 +12,9 @@ import { useSession } from "@/stores/session";
 function StatusCaixa() {
   const q = useQuery({ queryKey: ["caixa-aberto"], queryFn: getCaixaAberto });
   if (q.isLoading) return null;
-  return q.data ? <Badge tom="ok">● Caixa aberto</Badge> : <Badge tom="red">● Caixa fechado</Badge>;
+  return q.data
+    ? <Badge tom="ok" aria-label="Caixa aberto"><span aria-hidden="true">●</span><span className="hidden sm:inline">Caixa aberto</span></Badge>
+    : <Badge tom="red" aria-label="Caixa fechado"><span aria-hidden="true">●</span><span className="hidden sm:inline">Caixa fechado</span></Badge>;
 }
 
 function HeaderAdmin({ mostrarStatusCaixa }: { mostrarStatusCaixa: boolean }) {
@@ -27,7 +29,7 @@ function HeaderAdmin({ mostrarStatusCaixa }: { mostrarStatusCaixa: boolean }) {
 export function AdminShellGlobal({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const usuario = useSession((s) => s.usuario);
-  const emAreaAdministrativa = ["/admin", "/caixa", "/garcom", "/kds", "/assinatura"].some(
+  const emAreaAdministrativa = ["/admin", "/caixa", "/garcom", "/kds", "/assinatura", "/delivery"].some(
     (prefixo) => path === prefixo || path.startsWith(`${prefixo}/`),
   );
 

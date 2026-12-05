@@ -19,6 +19,20 @@ export function solicitarEstabelecimentos(quantidade: number): Promise<Solicitac
   return rpc("solicitarEstabelecimentos", quantidade);
 }
 
+export function iniciarAssinatura(metodo: "CREDIT_CARD" | "PIX" | "BOLETO", quantidade: number, documento: string): Promise<{
+  status: "pendente"; url?: string; invoiceUrl?: string; pixQrCode?: string; pixCopiaECola?: string;
+}> {
+  return rpc("iniciarAssinatura", metodo, quantidade, documento);
+}
+
+export function alterarQuantidadeAssinatura(quantidade: number): Promise<{ quantidade: number; valorMensal: number; quando: "próximo ciclo" }> {
+  return rpc("alterarQuantidadeAssinatura", quantidade);
+}
+
+export function cancelarAssinatura(): Promise<{ cancelada: boolean }> {
+  return rpc("cancelarAssinatura");
+}
+
 /** troca o link de entrada do cadastro por uma sessão do admin */
 export function entrarComToken(t: string): Promise<Usuario> {
   return rpc("entrarComToken", t);

@@ -3,13 +3,15 @@
 import { PRODUTO } from "@/lib/planos";
 import { cn } from "@/lib/utils";
 import { Coroa } from "./coroa";
-import { useMarca } from "./marca";
+import { useMarca, type MarcaCliente } from "./marca";
 import { useTema } from "./temas";
 
 /** logo do negócio (imagem enviada no admin) ou o nome dele; no site do produto, o nome do produto */
-export function Logo({ className, compacto }: { className?: string; compacto?: boolean }) {
-  const marca = useMarca();
-  const tema = useTema();
+export function Logo({ className, compacto, marcaAtual }: { className?: string; compacto?: boolean; marcaAtual?: Pick<MarcaCliente, "nome" | "logoUrl"> }) {
+  const marcaContexto = useMarca();
+  const marca = marcaAtual ?? marcaContexto;
+  const temaContexto = useTema();
+  const tema = marcaAtual ? undefined : temaContexto;
   const nome = marca?.nome ?? PRODUTO.nome;
   if (marca?.logoUrl) {
     return <img src={marca.logoUrl} alt={nome} className={cn(compacto ? "h-8" : "h-12", "w-auto max-w-[180px] object-contain", className)} />;

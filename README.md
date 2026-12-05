@@ -76,11 +76,16 @@ npm run dev
   `node db/migrar.mjs db/migrations/009_solicitacoes_estabelecimentos.sql`
 - `db/migrations/010_grupos_estabelecimentos.sql`: cria grupos para troca autorizada entre estabelecimentos:
   `node db/migrar.mjs db/migrations/010_grupos_estabelecimentos.sql`
+- `db/migrations/020_pagamento_na_mesa.sql`: configura se garçons podem receber pagamento na mesa:
+  `node db/migrar.mjs db/migrations/020_pagamento_na_mesa.sql`
+- `db/migrations/013_comanda_peso_estoque.sql`: aceita quantidade fracionada em comandas e registra baixa/estorno de estoque:
+  `node db/migrar.mjs db/migrations/013_comanda_peso_estoque.sql`
 
 ### Balcão, estoque e NFC-e
 
 - Ative os recursos por estabelecimento em **Admin → Configurações**. A operação de mesas/comandas continua disponível junto com o balcão.
 - Cadastre o GTIN/EAN, unidade e saldo inicial em **Admin → Produtos**. Para carnes vendidas no peso, use `kg`: o preço é por quilo e o caixa aceita pesos decimais (ex.: `0,650 kg`); a baixa de estoque mantém até três casas decimais. O saldo inicial e as movimentações ficam no histórico; vendas de balcão dão baixa automaticamente.
+- Na comanda, produtos cadastrados em `kg` aceitam peso decimal, calculam o valor pelo preço por quilo e dão baixa automática no estoque. Em **Caixa → Comandas**, a equipe pode ajustar o peso/quantidade, cancelar itens ou adicionar novos itens; os ajustes acompanham o estoque.
 - Operadores usam **Caixa → Balcão**. Leitores USB que digitam o código e enviam Enter funcionam como teclado. Produtos por peso podem usar unidade `kg` e quantidade decimal.
 - A emissão é feita pela API Focus NFe e começa em homologação. Configure `FOCUS_NFE_TOKEN` no ambiente do servidor e, na conta Focus, cadastre/credencie o emitente e seu certificado. Em **Admin → Configurações**, preencha CNPJ, inscrição estadual, UF, código IBGE e regime. Em cada produto, o contador deve informar NCM, CFOP, origem e CST/CSOSN de ICMS, PIS e COFINS.
 - O sistema grava o resultado, a chave e a referência de cada NFC-e. A venda e a baixa de estoque permanecem registradas se o serviço fiscal rejeitar a emissão, permitindo corrigir os dados e tentar novamente.
@@ -124,7 +129,7 @@ O **admin** acessa todas as áreas. A sessão da equipe expira em 12h (um expedi
 
 A unidade do sistema é a **comanda**, não a mesa. Cada comanda tem um **número** (como a equipe chama) e um **QR** próprio.
 
-1. O garçom (ou o caixa) toca em **Nova comanda** e informa nome e celular. Número do cartão e mesa são opcionais; sem número, o sistema usa o próximo livre.
+1. O garçom (ou o caixa) toca em **Nova comanda** e informa o nome e, conforme a configuração do estabelecimento, o celular. Número do cartão e mesa são opcionais; sem número, o sistema usa o próximo livre.
 2. Em **Mostrar QR**, o cliente aponta a câmera: o cardápio abre direto na comanda dele, sem digitar código. Também dá para **copiar o link** (WhatsApp) ou **imprimir o cartão**.
 3. O cliente pede de qualquer lugar do bar. O pedido aparece no KDS (cozinha/bar) com o número da comanda, e o garçom recebe o aviso de pronto, chamado e conta.
 4. O cliente pede a conta pelo celular; o caixa busca pelo número ou nome da comanda e dá baixa. Paga a conta, o QR passa a mostrar “Conta paga” e o número volta a ficar livre.

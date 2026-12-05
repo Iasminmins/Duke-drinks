@@ -23,6 +23,10 @@ export function salvarProduto(dados: Omit<Produto, "id"> & { id?: string }): Pro
   return rpc("salvarProduto", dados);
 }
 
+export function salvarPrecoDelivery(produtoId: string, precoDelivery: number | null): Promise<Produto> {
+  return rpc("salvarPrecoDelivery", produtoId, precoDelivery);
+}
+
 export function gerarCodigoBarrasInterno(): Promise<string> {
   return rpc("gerarCodigoBarrasInterno");
 }

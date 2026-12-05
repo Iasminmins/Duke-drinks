@@ -6,7 +6,7 @@ import { pool, query, tx, um, type Q } from "../db";
 import { erroAmigavel, exigir, type Ctx } from "../comum";
 
 const PRODUTO_SQL = `
-  select p.id, p.nome, p.descricao, p.preco, p.categoria_id as "categoriaId", p.setor_id as "setorId",
+  select p.id, p.nome, p.descricao, p.preco, p.preco_delivery as "precoDelivery", p.categoria_id as "categoriaId", p.setor_id as "setorId",
          p.imagem_url as "imagemUrl", p.esgotado, p.ativo, p.destaque,
          p.codigo_barras as "codigoBarras", p.controla_estoque as "controlaEstoque",
          p.estoque, p.estoque_minimo as "estoqueMinimo", p.unidade,
@@ -18,6 +18,11 @@ const PRODUTO_SQL = `
 const CATEGORIA_SQL = `select id, nome, ordem, ativa from categorias`;
 const ADICIONAL_SQL = `select id, nome, preco from adicionais order by seq`;
 const SETOR_SQL = `select id, nome, slug from setores order by seq`;
+
+async function deliveryAtivo() {
+  const r = await um<{ modulos: { delivery?: boolean } | null }>(`select modulos from estabelecimento limit 1`);
+  return r?.modulos?.delivery === true;
+}
 
 /** cardápio público: só categorias e produtos ativos */
 export async function getCardapio(): Promise<Cardapio> {
@@ -52,10 +57,13 @@ async function produtoPorId(c: Q, id: string) {
 // ------------------------------------------------------------------ produtos
 export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> {
   const sessao = exigir(ctx, "admin");
+  const podeSalvarPrecoDelivery = await deliveryAtivo();
   const nome = String(dados?.nome ?? "").trim();
   const preco = Number(dados?.preco);
+  const precoDelivery = podeSalvarPrecoDelivery && dados?.precoDelivery != null ? Number(dados.precoDelivery) : null;
   if (nome.length < 2) throw new ServiceError("Informe o nome do produto");
   if (!Number.isFinite(preco) || preco < 0) throw new ServiceError("Preço inválido");
+  if (precoDelivery !== null && (!Number.isFinite(precoDelivery) || precoDelivery < 0)) throw new ServiceError("Preço de delivery inválido");
   const imagem = dados.imagemUrl ? String(dados.imagemUrl) : null;
   if (imagem && imagem.length > 2_000_000) throw new ServiceError("Imagem muito grande (máx. cerca de 1,5 MB)");
   const adicionais = Array.isArray(dados.adicionaisIds) ? dados.adicionaisIds.map(String) : [];
@@ -78,10 +86,11 @@ export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> 
           `update produtos set nome=$2, descricao=$3, preco=$4, categoria_id=$5, setor_id=$6, imagem_url=$7,
                   esgotado=$8, ativo=$9, destaque=$10, codigo_barras=$11, controla_estoque=$12,
                   estoque_minimo=$13, unidade=$14, ncm=$15, cest=$16, cfop=$17, origem_icms=$18,
-                  cst_icms=$19, cst_pis=$20, cst_cofins=$21 where id=$1 returning id`,
+                  cst_icms=$19, cst_pis=$20, cst_cofins=$21,
+                  preco_delivery=case when $22 then $23 else preco_delivery end where id=$1 returning id`,
           [id, nome, String(dados.descricao ?? ""), preco, dados.categoriaId, dados.setorId, imagem, !!dados.esgotado, dados.ativo !== false, !!dados.destaque,
             codigoBarras, !!dados.controlaEstoque, estoqueMinimo, unidade, String(dados.ncm ?? "").trim(), String(dados.cest ?? "").trim(),
-            String(dados.cfop ?? "").trim(), String(dados.origemIcms ?? "").trim(), String(dados.cstIcms ?? "").trim(), String(dados.cstPis ?? "").trim(), String(dados.cstCofins ?? "").trim()],
+            String(dados.cfop ?? "").trim(), String(dados.origemIcms ?? "").trim(), String(dados.cstIcms ?? "").trim(), String(dados.cstPis ?? "").trim(), String(dados.cstCofins ?? "").trim(), podeSalvarPrecoDelivery, precoDelivery],
           c,
         );
         if (!r) throw new ServiceError("Produto não encontrado", "NAO_ENCONTRADO");
@@ -89,11 +98,11 @@ export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> 
         const r = await um<{ id: string }>(
           `insert into produtos (nome, descricao, preco, categoria_id, setor_id, imagem_url, esgotado, ativo, destaque,
                                  codigo_barras, controla_estoque, estoque, estoque_minimo, unidade, ncm, cest, cfop,
-                                 origem_icms, cst_icms, cst_pis, cst_cofins)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) returning id`,
+                                 origem_icms, cst_icms, cst_pis, cst_cofins, preco_delivery)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) returning id`,
           [nome, String(dados.descricao ?? ""), preco, dados.categoriaId, dados.setorId, imagem, !!dados.esgotado, dados.ativo !== false, !!dados.destaque,
             codigoBarras, !!dados.controlaEstoque, estoque, estoqueMinimo, unidade, String(dados.ncm ?? "").trim(), String(dados.cest ?? "").trim(),
-            String(dados.cfop ?? "").trim(), String(dados.origemIcms ?? "").trim(), String(dados.cstIcms ?? "").trim(), String(dados.cstPis ?? "").trim(), String(dados.cstCofins ?? "").trim()],
+            String(dados.cfop ?? "").trim(), String(dados.origemIcms ?? "").trim(), String(dados.cstIcms ?? "").trim(), String(dados.cstPis ?? "").trim(), String(dados.cstCofins ?? "").trim(), precoDelivery],
           c,
         );
         id = r!.id;
@@ -114,6 +123,20 @@ export async function salvarProduto(ctx: Ctx, dados: Produto): Promise<Produto> 
   } catch (e) {
     return erroAmigavel(e, { "23503": "Categoria ou setor inválido", "23505": "Já existe um produto com esse código de barras" });
   }
+}
+
+export async function salvarPrecoDelivery(ctx: Ctx, produtoId: string, valor: unknown): Promise<Produto> {
+  exigir(ctx, "admin");
+  if (!(await deliveryAtivo())) throw new ServiceError("Ative o módulo de Delivery nas configurações", "PROIBIDO");
+  const id = String(produtoId ?? "").trim();
+  const precoDelivery = valor == null || valor === "" ? null : Number(valor);
+  if (!id) throw new ServiceError("Produto inválido");
+  if (precoDelivery !== null && (!Number.isFinite(precoDelivery) || precoDelivery < 0)) throw new ServiceError("Preço de delivery inválido");
+  return tx(async (c) => {
+    const atualizado = await um<{ id: string }>(`update produtos set preco_delivery=$2 where id=$1 returning id`, [id, precoDelivery], c);
+    if (!atualizado) throw new ServiceError("Produto não encontrado", "NAO_ENCONTRADO");
+    return (await produtoPorId(c, id))!;
+  });
 }
 
 /** Reserva um identificador interno para Code 128. Não é um GTIN/EAN de fabricante. */

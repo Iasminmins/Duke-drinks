@@ -11,9 +11,57 @@ export interface NovoItem {
 export interface NovoPedido {
   comandaId: string;
   origem: "cliente" | "garcom";
+  canal?: "loja_fisica" | "delivery";
   itens: NovoItem[];
   /** obrigatório quando origem = cliente */
   codigo?: string;
+}
+
+export interface NovoDelivery {
+  clienteNome: string;
+  clienteCelular: string;
+  enderecoEntrega: string;
+  observacao?: string;
+  formaPagamento: "dinheiro" | "pix" | "credito" | "debito";
+  itens: NovoItem[];
+}
+
+export interface DeliveryResumo {
+  id: string;
+  numero: number;
+  status: string;
+  statusEntrega: string;
+  abertaEm: string;
+  clienteNome?: string;
+  clienteCelular?: string;
+  enderecoEntrega: string;
+  formaPagamento?: "dinheiro" | "pix" | "credito" | "debito";
+  total: number;
+  pedidos: Pedido[];
+}
+
+export interface ClienteDelivery {
+  id: string;
+  nome: string;
+  celular: string;
+  endereco: string;
+  observacao?: string;
+  atualizadoEm: string;
+}
+export function listarClientesDelivery(): Promise<ClienteDelivery[]> { return rpc("listarClientesDelivery"); }
+export function salvarClienteDelivery(cliente: Omit<ClienteDelivery, "id" | "atualizadoEm"> & { id?: string }): Promise<ClienteDelivery> {
+  return rpc("salvarClienteDelivery", cliente);
+}
+
+export interface ProdutoMaisVendidoDelivery { nome: string; unidade?: string; quantidade: number; total: number }
+
+export function criarPedidoDelivery(dados: NovoDelivery): Promise<{ id: string; numero: number }> {
+  return rpc("criarPedidoDelivery", dados);
+}
+export function listarDelivery(): Promise<DeliveryResumo[]> { return rpc("listarDelivery"); }
+export function avancarEntrega(comandaId: string): Promise<string> { return rpc("avancarEntrega", comandaId); }
+export function maisVendidosDelivery(de?: string, ate?: string): Promise<ProdutoMaisVendidoDelivery[]> {
+  return rpc("maisVendidosDelivery", de, ate);
 }
 
 export function criarPedido(dados: NovoPedido): Promise<Pedido> {
@@ -42,6 +90,10 @@ export function marcarEntregue(pedidoId: string): Promise<void> {
 
 export function cancelarItem(pedidoId: string, itemId: string): Promise<void> {
   return rpc("cancelarItem", pedidoId, itemId);
+}
+
+export function editarQuantidadeItem(pedidoId: string, itemId: string, quantidade: number): Promise<void> {
+  return rpc("editarQuantidadeItem", pedidoId, itemId, quantidade);
 }
 
 /** feed de avisos do garçom: chamados, pedidos prontos e contas */

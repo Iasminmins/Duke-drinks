@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Receipt, Search, ScanBarcode } from "lucide-react";
+import { ArrowLeft, Receipt, Search, ScanBarcode, Truck } from "lucide-react";
 import { Tabs } from "@/components/ui/tabs";
 import { SkeletonLista } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
@@ -14,10 +14,12 @@ import { getCaixaAberto } from "@/services/caixa.service";
 import { getEstabelecimento } from "@/services/config.service";
 import { formatBRL, tempoDesde } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useSession } from "@/stores/session";
 
 type Filtro = "todas" | "aguardando_pagamento" | "aberta";
 
 export default function CaixaComandas() {
+  const papel = useSession((s) => s.usuario?.papel);
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busca, setBusca] = useState("");
   const [selecionada, setSelecionada] = useState<string | null>(null);
@@ -37,10 +39,16 @@ export default function CaixaComandas() {
   const atual = q.data?.find((c) => c.id === selecionada);
   const aguardando = ativas.filter((c) => c.status === "aguardando_pagamento").length;
 
-  // seleciona a primeira automaticamente no desktop
+  // Prioriza a comanda indicada no link. Sem alvo, abre a primeira no desktop.
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("comanda") ?? params.get("delivery");
+    if (id && q.data?.some((c) => c.id === id)) {
+      setSelecionada(id);
+      return;
+    }
     if (!selecionada && lista.length && window.matchMedia("(min-width: 1024px)").matches) setSelecionada(lista[0].id);
-  }, [lista, selecionada]);
+  }, [lista, q.data, selecionada]);
 
   return (
     <div className="-mx-4 -my-6 lg:-mx-8">
@@ -51,6 +59,7 @@ export default function CaixaComandas() {
         </div>
       )}
       {estQ.data?.modulos?.balcao && <Link href="/caixa/balcao" className="flex min-h-14 items-center gap-3 border-b border-gold/30 bg-gold-soft px-4 py-3 font-semibold text-cream hover:bg-gold/20 lg:px-8"><ScanBarcode className="h-5 w-5 text-gold" /><span className="flex-1">Caixa de balcão</span><span className="text-sm text-muted">Bipe produtos para iniciar uma venda →</span></Link>}
+      {papel !== "admin" && estQ.data?.modulos?.delivery === true && <Link href="/delivery" className="flex min-h-12 items-center gap-3 border-b border-line px-4 py-3 font-semibold text-cream hover:bg-surface lg:px-8"><Truck className="h-5 w-5 text-gold" /><span className="flex-1">Delivery</span><span className="text-sm text-muted">Registrar e acompanhar entregas →</span></Link>}
       <div className="flex h-[calc(100dvh-64px)] lg:h-[calc(100dvh-80px)]">
         {/* lista */}
         <aside className={cn("flex w-full shrink-0 flex-col border-r border-line lg:w-[360px]", selecionada && "hidden lg:flex")}>

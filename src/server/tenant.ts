@@ -24,7 +24,7 @@ export interface Situacao {
 }
 
 /** dias de tolerância depois do vencimento antes de bloquear */
-const CARENCIA_DIAS = 5;
+const CARENCIA_DIAS = 7;
 const DIA = 24 * 3600 * 1000;
 
 export function situacao(t: Tenant): Situacao {
@@ -34,7 +34,17 @@ export function situacao(t: Tenant): Situacao {
   if (t.status === "suspenso") return { liberado: false, status: t.status, diasRestantes: null, motivo: "Acesso suspenso." };
   if (t.status === "trial") {
     const d = dias(t.trialAte);
-    if (d !== null && d <= 0) return { liberado: false, status: t.status, diasRestantes: 0, motivo: "O período de teste terminou." };
+    if (d !== null && d <= -CARENCIA_DIAS) {
+      return { liberado: false, status: t.status, diasRestantes: 0, motivo: "O teste e o prazo de regularização terminaram. Pague a assinatura para liberar o acesso novamente." };
+    }
+    if (d !== null && d <= 0) {
+      return {
+        liberado: true,
+        status: t.status,
+        diasRestantes: Math.max(1, CARENCIA_DIAS + d),
+        motivo: "O teste terminou; este é o prazo de tolerância para pagar a primeira assinatura.",
+      };
+    }
     return { liberado: true, status: t.status, diasRestantes: d };
   }
   const d = dias(t.pagoAte);
@@ -67,6 +77,44 @@ export async function tenantPorId(id: string): Promise<Tenant | null> {
   const t = r.rows[0] ?? null;
   if (t) memo.set(t.slug.toLowerCase(), { t, exp: Date.now() + 30_000 });
   return t;
+}
+
+/**
+ * Resolve a loja de um link público de comanda pelo token secreto.
+ * A consulta de plataforma retorna apenas o ID do tenant; os dados da comanda continuam protegidos por RLS.
+ */
+export async function tenantPorTokenComanda(token: string): Promise<Tenant | null> {
+  if (!/^[a-f0-9]{24}$/i.test(token)) return null;
+  const r = await poolPlataforma().query<{ id: string }>(
+    `select t.id from tenants t
+     join comandas c on c.estabelecimento_id = t.id
+     where c.token = $1 limit 1`,
+    [token],
+  );
+  return r.rows[0] ? tenantPorId(r.rows[0].id) : null;
+}
+
+/** Resolve o estabelecimento pelo token do QR fixo do cartão físico. */
+export async function tenantPorTokenCartao(token: string): Promise<Tenant | null> {
+  if (!/^[a-f0-9]{24}$/i.test(token)) return null;
+  const r = await poolPlataforma().query<{ id: string }>(
+    `select t.id from tenants t
+     join cartoes k on k.estabelecimento_id = t.id
+     where k.token = $1 and k.ativo limit 1`,
+    [token],
+  );
+  return r.rows[0] ? tenantPorId(r.rows[0].id) : null;
+}
+
+export async function marcaPorTokenPublico(token: string, origem: "comanda" | "cartao"): Promise<Marca | null> {
+  const tenant = origem === "comanda" ? await tenantPorTokenComanda(token) : await tenantPorTokenCartao(token);
+  if (!tenant) return null;
+  const estabelecimento = await comTenant(tenant.id, () =>
+    um<{ nome: string; logoUrl: string | null; cor: string; endereco: string }>(
+      `select nome, logo_url as "logoUrl", cor_primaria as cor, endereco from estabelecimento limit 1`,
+    ),
+  );
+  return estabelecimento ? { slug: tenant.slug, tipo: tenant.tipo, ...estabelecimento } : null;
 }
 
 export function esquecerTenant(slug?: string) {

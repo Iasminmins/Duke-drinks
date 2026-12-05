@@ -6,11 +6,13 @@ export function Tabs<T extends string>({
   valor,
   onChange,
   opcoes,
+  disabled = false,
   className,
 }: {
   valor: T;
   onChange: (v: T) => void;
   opcoes: { valor: T; label: string; contador?: number }[];
+  disabled?: boolean;
   className?: string;
 }) {
   return (
@@ -20,6 +22,7 @@ export function Tabs<T extends string>({
           key={o.valor}
           role="tab"
           aria-selected={valor === o.valor}
+          disabled={disabled}
           onClick={() => onChange(o.valor)}
           className={cn(
             "flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",

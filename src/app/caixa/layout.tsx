@@ -20,7 +20,9 @@ const MIGALHAS = { "/caixa": "Comandas", "/caixa/balcao": "Balcão", "/caixa/dia
 function StatusCaixa() {
   const q = useQuery({ queryKey: ["caixa-aberto"], queryFn: getCaixaAberto });
   if (q.isLoading) return null;
-  return q.data ? <Badge tom="ok">● Caixa aberto</Badge> : <Badge tom="red">● Caixa fechado</Badge>;
+  return q.data
+    ? <Badge tom="ok" aria-label="Caixa aberto"><span aria-hidden="true">●</span><span className="hidden sm:inline">Caixa aberto</span></Badge>
+    : <Badge tom="red" aria-label="Caixa fechado"><span aria-hidden="true">●</span><span className="hidden sm:inline">Caixa fechado</span></Badge>;
 }
 
 export default function CaixaLayout({ children }: { children: React.ReactNode }) {

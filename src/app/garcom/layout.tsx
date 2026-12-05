@@ -5,7 +5,7 @@ export const metadata = { title: "Garçom" };
 
 export default function GarcomLayout({ children }: { children: React.ReactNode }) {
   return (
-    <RoleGuard papeis={["garcom"]}>
+    <RoleGuard papeis={["garcom"]} caixaSomenteComandas>
       <GarcomLayoutShell>{children}</GarcomLayoutShell>
     </RoleGuard>
   );

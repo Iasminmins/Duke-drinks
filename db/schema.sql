@@ -14,7 +14,10 @@ create table estabelecimento (
   taxa_servico_padrao numeric(5,2) not null default 10 check (taxa_servico_padrao between 0 and 100),
   horario_funcionamento text not null default '',
   mensagem_topo text not null default '',
-  endereco text not null default ''
+  endereco text not null default '',
+  celular_obrigatorio_comanda boolean not null default true,
+  abas_ocultas_admin text[] not null default '{}',
+  garcom_pode_receber_pagamento boolean not null default false
 );
 
 create table usuarios (
@@ -54,6 +57,7 @@ create table produtos (
   nome text not null,
   descricao text not null default '',
   preco numeric(10,2) not null check (preco >= 0),
+  preco_delivery numeric(10,2) check (preco_delivery is null or preco_delivery >= 0),
   categoria_id text not null references categorias(id),
   setor_id text not null references setores(id),
   imagem_url text,
@@ -102,13 +106,18 @@ create table comandas (
   aberta_por text not null references usuarios(id),
   fechada_em timestamptz,
   fechada_por text references usuarios(id),
-  cobrar_taxa_servico boolean not null default true,
+  cobrar_taxa_servico boolean not null default false,
   desconto numeric(10,2) not null default 0 check (desconto >= 0),
   chamando_garcom boolean not null default false,
   chamado_em timestamptz,
   cliente_nome text,
-  cliente_celular text check (cliente_celular is null or cliente_celular ~ '^[0-9]{10,11}$')
+  cliente_celular text check (cliente_celular is null or cliente_celular ~ '^[0-9]{10,11}$'),
+  tipo_atendimento text not null default 'local' check (tipo_atendimento in ('local','delivery')),
+  endereco_entrega text,
+  status_entrega text not null default 'recebido' check (status_entrega in ('recebido','preparando','pronto','saiu','entregue'))
 );
+alter table comandas add column if not exists forma_pagamento_delivery text
+  check (forma_pagamento_delivery is null or forma_pagamento_delivery in ('dinheiro','pix','debito','credito'));
 create index comandas_mesa_idx on comandas (mesa_id);
 create index comandas_status_idx on comandas (status);
 create unique index comandas_token_uq on comandas (token);
@@ -117,11 +126,20 @@ create unique index comandas_numero_ativo_uq on comandas (numero)
 
 create sequence pedido_numero_seq start 101;
 
+create table if not exists clientes_delivery (
+  id text primary key default gen_random_uuid()::text,
+  nome text not null check (length(trim(nome)) >= 2),
+  celular text not null check (celular ~ '^[0-9]{10,11}$'),
+  endereco text not null,
+  observacao text not null default '',
+  atualizado_em timestamptz not null default now()
+);
+
 create table pedidos (
   id text primary key default gen_random_uuid()::text,
   numero integer not null unique default nextval('pedido_numero_seq'),
   comanda_id text not null references comandas(id),
-  origem text not null check (origem in ('cliente','garcom')),
+  origem text not null check (origem in ('cliente','garcom','delivery')),
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
@@ -133,9 +151,10 @@ create table itens_pedido (
   produto_id text not null references produtos(id),
   nome text not null,
   preco_unitario numeric(10,2) not null check (preco_unitario >= 0),
-  quantidade integer not null check (quantidade between 1 and 50),
+  quantidade numeric(12,3) not null check (quantidade > 0 and quantidade <= 50),
   observacao text,
   setor_id text not null references setores(id),
+  estoque_baixado boolean not null default false,
   status text not null default 'recebido' check (status in ('recebido','preparando','pronto','entregue','cancelado')),
   seq bigint generated always as identity -- mantém a ordem dos itens no pedido
 );

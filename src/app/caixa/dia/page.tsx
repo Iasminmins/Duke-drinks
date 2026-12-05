@@ -91,7 +91,7 @@ function Fechamento({ caixaId }: { caixaId: string }) {
       {r.comandasEmAberto > 0 && (
         <div className="flex items-center gap-3 rounded-card border border-warn/50 bg-warn-soft p-4 text-sm">
           <AlertTriangle className="h-5 w-5 shrink-0 text-warn" />
-          Ainda há <b>{r.comandasEmAberto} comanda(s)</b> em aberto. O ideal é quitar todas antes de fechar o caixa.
+          <span>Ainda há <b>{r.comandasEmAberto} comanda(s)</b> em aberto. Você pode fechar o caixa do dia; elas continuam abertas e poderão ser pagas quando houver outro caixa aberto.</span>
         </div>
       )}
 

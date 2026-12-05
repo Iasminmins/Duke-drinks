@@ -3,9 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, BellOff, CheckCheck, Copy, Pencil, Phone, Plus, Printer, QrCode, RotateCcw, Trash2, User } from "lucide-react";
+import { ArrowLeft, BellOff, CheckCheck, Copy, MessageCircle, Pencil, Phone, Plus, Printer, QrCode, Receipt, RotateCcw, Save, Trash2, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -13,11 +13,15 @@ import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonLista } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Switch } from "@/components/ui/switch";
 import { ClienteDialog } from "@/components/garcom/cliente-dialog";
+import { PagamentoDialog } from "@/components/caixa/pagamento-dialog";
 import { ComandaQR, useUrlComanda } from "@/components/comanda-qr";
 import { listarComandasAtivas } from "@/services/mesas.service";
-import { atenderChamado, atualizarCliente, cancelarComanda, getComanda, reabrirComanda } from "@/services/comandas.service";
-import { cancelarItem, marcarEntregue } from "@/services/pedidos.service";
+import { getEstabelecimento } from "@/services/config.service";
+import { ajustarComanda, atenderChamado, atualizarCliente, cancelarComanda, getComanda, pedirConta, reabrirComanda } from "@/services/comandas.service";
+import { cancelarItem, editarQuantidadeItem, marcarEntregue } from "@/services/pedidos.service";
+import { caixaEstaAberto } from "@/services/caixa.service";
 import { useSession } from "@/stores/session";
 import { formatBRL, formatarCelular, formatHora, tempoDesde } from "@/lib/format";
 import { totalItem } from "@/lib/calc";
@@ -26,15 +30,21 @@ import { mensagemErro } from "@/lib/errors";
 export default function ComandaDetalhe() {
   const { numero } = useParams<{ numero: string }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const usuario = useSession((s) => s.usuario)!;
   const ativasQ = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
+  const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
+  const podeCobrarNaMesa = usuario.papel === "garcom" && estQ.data?.garcomPodeReceberPagamento === true;
+  const caixaMesaQ = useQuery({ queryKey: ["caixa-operando"], queryFn: caixaEstaAberto, enabled: podeCobrarNaMesa });
   const cmd = ativasQ.data?.find((c) => c.numero === Number(numero));
   const comandaId = cmd?.id;
   const comandaQ = useQuery({ queryKey: ["comanda", comandaId], queryFn: () => getComanda(comandaId!), enabled: !!comandaId });
   const url = useUrlComanda(cmd?.token ?? "");
 
   const [dialogo, setDialogo] = useState<null | "editar" | "qr">(null);
+  const [cobrando, setCobrando] = useState(false);
   const [itemParaCancelar, setItemParaCancelar] = useState<{ p: string; i: string; nome: string; status: string } | null>(null);
+  const [quantidades, setQuantidades] = useState<Record<string, number>>({});
   const [cancelandoComanda, setCancelandoComanda] = useState(false);
 
   const erro = (e: unknown) => toast.error(mensagemErro(e));
@@ -49,11 +59,44 @@ export default function ComandaDetalhe() {
   const atender = useMutation({ mutationFn: () => atenderChamado(comandaId!), onSuccess: () => toast.success("Chamado atendido"), onError: erro });
   const entregar = useMutation({ mutationFn: marcarEntregue, onSuccess: () => toast.success("Marcado como entregue"), onError: erro });
   const reabrir = useMutation({ mutationFn: () => reabrirComanda(comandaId!), onSuccess: () => toast.success("Comanda reaberta para pedidos"), onError: erro });
+  const pedirPagamento = useMutation({
+    mutationFn: () => pedirConta(comandaId!),
+    onSuccess: async () => {
+      toast.success("Conta enviada para a fila do caixa. A comanda só fecha depois do pagamento.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] }),
+        queryClient.invalidateQueries({ queryKey: ["comanda", comandaId] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+      ]);
+    },
+    onError: erro,
+  });
   const cancelar = useMutation({
     mutationFn: (v: { p: string; i: string }) => cancelarItem(v.p, v.i),
     onSuccess: () => {
       toast.success("Item cancelado");
       setItemParaCancelar(null);
+    },
+    onError: erro,
+  });
+  const editarQuantidade = useMutation({
+    mutationFn: ({ pedidoId, itemId, quantidade }: { pedidoId: string; itemId: string; quantidade: number }) => editarQuantidadeItem(pedidoId, itemId, quantidade),
+    onSuccess: async () => {
+      setQuantidades({});
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["comanda", comandaId] }), queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] })]);
+      toast.success("Quantidade atualizada");
+    },
+    onError: erro,
+  });
+  const ajustarTaxa = useMutation({
+    mutationFn: (cobrarTaxaServico: boolean) => ajustarComanda(comandaId!, { cobrarTaxaServico }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["comanda", comandaId] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+      ]);
+      toast.success("Taxa de serviço atualizada");
     },
     onError: erro,
   });
@@ -90,6 +133,30 @@ export default function ComandaDetalhe() {
     }
   }
 
+  function enviarWhatsApp() {
+    if (!cmd || !c || !url) return;
+    const telefone = String(cmd.clienteCelular ?? "").replace(/\D/g, "");
+    const destino = telefone ? (telefone.length > 11 && telefone.startsWith("55") ? telefone : `55${telefone}`) : "";
+    const linkResumo = `${url}?view=comanda`;
+    const itens = c.pedidos.flatMap((pedido) => pedido.itens).filter((item) => item.status !== "cancelado");
+    const linhas = itens.map((item) => {
+      const quantidade = item.unidade?.toLowerCase() === "kg"
+        ? `${Number(item.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`
+        : `${item.quantidade}x`;
+      return `• ${quantidade} ${item.nome} — ${formatBRL(totalItem(item))}`;
+    });
+    const texto = [
+      `Olá${cmd.clienteNome ? `, ${cmd.clienteNome}` : ""}! Resumo do consumo da comanda ${cmd.numero}:`,
+      ...linhas,
+      `Total da comanda: ${formatBRL(c.totais.total)}`,
+      c.totais.pago > 0 ? `Pago: ${formatBRL(c.totais.pago)} · Falta: ${formatBRL(c.totais.restante)}` : "",
+      `Acompanhe o total atualizado por este link: ${linkResumo}`,
+    ].filter(Boolean).join("\n");
+    window.open(`https://wa.me/${destino}?text=${encodeURIComponent(texto)}`, "_blank", "noopener,noreferrer");
+  }
+
+  const podeAbrirCaixa = usuario.papel === "admin" || usuario.papel === "caixa";
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
@@ -122,12 +189,15 @@ export default function ComandaDetalhe() {
             <Pencil className="h-4 w-4" /> Editar
           </Button>
         </div>
-        <div className="grid grid-cols-3 gap-2 border-t border-line pt-3">
+        <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 sm:grid-cols-4">
           <Button size="sm" variant="secondary" onClick={() => setDialogo("qr")}>
             <QrCode className="h-4 w-4" /> Mostrar QR
           </Button>
           <Button size="sm" variant="secondary" onClick={copiarLink} disabled={!url}>
             <Copy className="h-4 w-4" /> Copiar link
+          </Button>
+          <Button size="sm" variant="secondary" onClick={enviarWhatsApp} disabled={!c}>
+            <MessageCircle className="h-4 w-4" /> Enviar resumo
           </Button>
           <Button size="sm" variant="secondary" onClick={() => window.open(`/imprimir/comanda/${cmd.numero}`, "_blank")}>
             <Printer className="h-4 w-4" /> Imprimir
@@ -145,22 +215,24 @@ export default function ComandaDetalhe() {
       )}
 
       {cmd.status === "aguardando_pagamento" && (
-        <div className="flex items-center gap-3 rounded-card border border-gold bg-gold-soft p-3">
-          <span className="flex-1 text-sm"><b>Conta solicitada.</b> Pagamento no caixa.</span>
-          <Button size="sm" variant="secondary" loading={reabrir.isPending} onClick={() => reabrir.mutate()}>
+        <div className="flex flex-wrap items-center gap-2 rounded-card border border-gold bg-gold-soft p-3">
+          <span className="min-w-0 flex-1 basis-full text-sm sm:basis-auto"><b>Conta solicitada.</b> {podeCobrarNaMesa ? "Você pode receber aqui ou chamar o caixa." : "Pagamento no caixa."}</span>
+          {podeCobrarNaMesa && <Button size="sm" className="min-h-10 min-w-0 flex-1 sm:flex-initial" disabled={!c || !caixaMesaQ.data} onClick={() => setCobrando(true)}><Receipt className="h-4 w-4" />{caixaMesaQ.data ? "Cobrar na mesa" : caixaMesaQ.isLoading ? "Verificando caixa…" : "Caixa fechado"}</Button>}
+          {podeAbrirCaixa && <Link href={`/caixa?comanda=${cmd.id}`} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] bg-gold px-2 text-center text-xs font-semibold text-bg sm:flex-initial sm:px-3 sm:text-sm"><Receipt className="h-4 w-4 shrink-0" /> Receber no caixa</Link>}
+          <Button size="sm" variant="secondary" className="min-h-10 min-w-0 flex-1 sm:flex-initial" loading={reabrir.isPending} onClick={() => reabrir.mutate()}>
             <RotateCcw className="h-4 w-4" /> Reabrir
           </Button>
         </div>
       )}
 
       {pedidosComPronto.map((p) => (
-        <div key={p.id} className="flex items-center gap-3 rounded-card border border-ok bg-ok-soft p-3">
+        <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-card border border-ok bg-ok-soft p-3">
           <CheckCheck className="h-5 w-5 shrink-0 text-ok" />
-          <span className="flex-1 text-sm">
+          <span className="min-w-0 flex-1 text-sm">
             <b>Pronto para servir:</b>{" "}
             {p.itens.filter((i) => i.status === "pronto").map((i) => `${i.quantidade}× ${i.nome}`).join(", ")}
           </span>
-          <Button size="sm" variant="success" onClick={() => entregar.mutate(p.id)}>Entregue</Button>
+          <Button size="sm" variant="success" className="ml-auto min-h-10" onClick={() => entregar.mutate(p.id)}>Entregue</Button>
         </div>
       ))}
 
@@ -170,22 +242,44 @@ export default function ComandaDetalhe() {
         </Button>
       </div>
 
+      {cmd.status === "aberta" && <div className="grid gap-2 sm:grid-cols-2">
+        {cmd.status === "aberta" && <Button variant="secondary" loading={pedirPagamento.isPending} onClick={() => pedirPagamento.mutate()}>
+          <Receipt className="h-4 w-4" /> Pedir a conta
+        </Button>}
+        {podeCobrarNaMesa && <Button disabled={!c || !caixaMesaQ.data} onClick={() => setCobrando(true)}><Receipt className="h-4 w-4" />{caixaMesaQ.data ? "Cobrar na mesa" : caixaMesaQ.isLoading ? "Verificando caixa…" : "Caixa fechado"}</Button>}
+        {podeAbrirCaixa && <Link href={`/caixa?comanda=${cmd.id}`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-gold px-4 text-sm font-semibold text-bg hover:bg-gold-600">
+          <Receipt className="h-4 w-4" /> Levar ao caixa para receber
+        </Link>}
+      </div>}
+
       <Card>
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="font-display text-2xl">Comanda{cmd.clienteNome ? ` de ${cmd.clienteNome}` : ""}</h2>
           {c && <span className="font-display text-2xl text-gold">{formatBRL(c.totais.total)}</span>}
         </div>
+        {c && cmd.status !== "fechada" && cmd.status !== "cancelada" && <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <div className="text-sm">
+            <p className="font-medium">Cobrar taxa de serviço ({estQ.data?.taxaServicoPadrao ?? 10}%)</p>
+            <p className="text-xs text-subtle">{c.cobrarTaxaServico ? `Inclui ${formatBRL(c.totais.taxaServico)} no total` : "Taxa retirada desta comanda"}</p>
+          </div>
+          <Switch
+            label="Cobrar taxa de serviço"
+            checked={c.cobrarTaxaServico}
+            disabled={ajustarTaxa.isPending}
+            onChange={(valor) => ajustarTaxa.mutate(valor)}
+          />
+        </div>}
         {comandaQ.isLoading && <div className="p-4"><SkeletonLista linhas={3} /></div>}
         {c && c.pedidos.length === 0 && <p className="p-6 text-center text-sm text-subtle">Nenhum pedido ainda.</p>}
         {c?.pedidos.map((p) => (
           <div key={p.id} className="border-b border-line last:border-0">
             <p className="flex items-center gap-2 bg-bg-soft px-4 py-1.5 text-xs text-subtle">
-              Pedido #{p.numero} · {formatHora(p.criadoEm)} · {p.origem === "cliente" ? "pelo QR" : "pelo garçom"}
+              Pedido #{p.numero} · {formatHora(p.criadoEm)} · {p.origem === "cliente" ? "pelo QR" : p.origem === "delivery" ? "Delivery" : "pelo garçom"}
             </p>
             <ul className="divide-y divide-line">
               {p.itens.map((i) => (
                 <li key={i.id} className="flex items-start gap-3 px-4 py-3">
-                  <span className="mt-0.5 w-7 shrink-0 text-sm font-bold tabular-nums">{i.quantidade}×</span>
+                  <span className="mt-0.5 min-w-7 shrink-0 text-sm font-bold tabular-nums">{i.unidade?.toLowerCase() === "kg" ? `${Number(i.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg` : `${i.quantidade}×`}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">
                       <p className={i.status === "cancelado" ? "text-sm text-subtle line-through" : "text-sm font-medium"}>{i.nome}</p>
@@ -194,6 +288,13 @@ export default function ComandaDetalhe() {
                     {i.adicionais.length > 0 && <p className="text-xs text-muted">+ {i.adicionais.map((a) => a.nome).join(", ")}</p>}
                     {i.observacao && <p className="text-xs text-gold">“{i.observacao}”</p>}
                     <div className="mt-1.5"><StatusBadge tipo="pedido" status={i.status} /></div>
+                    {cmd.status === "aberta" && i.status !== "cancelado" && <div className="mt-2 flex items-center gap-2">
+                      <input aria-label={`Editar quantidade de ${i.nome}`} type="number" min={i.unidade?.toLowerCase() === "kg" ? 0.001 : 1} max="50" step={i.unidade?.toLowerCase() === "kg" ? 0.001 : 1}
+                        value={quantidades[i.id] ?? i.quantidade} onChange={(e) => setQuantidades((atual) => ({ ...atual, [i.id]: Number(e.target.value) }))}
+                        className="h-9 w-24 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums" />
+                      <Button size="sm" variant="secondary" aria-label={`Salvar quantidade de ${i.nome}`} disabled={editarQuantidade.isPending || quantidades[i.id] === undefined || quantidades[i.id] === i.quantidade}
+                        onClick={() => editarQuantidade.mutate({ pedidoId: p.id, itemId: i.id, quantidade: quantidades[i.id] })}><Save className="h-4 w-4" /> Salvar</Button>
+                    </div>}
                   </div>
                   {(i.status === "recebido" || i.status === "preparando" || i.status === "pronto") && (
                     <button
@@ -224,8 +325,11 @@ export default function ComandaDetalhe() {
         inicial={{ nome: cmd.clienteNome, celular: cmd.clienteCelular }}
         confirmar="Salvar"
         loading={editar.isPending}
+        celularObrigatorio={estQ.data?.celularObrigatorioComanda ?? true}
         onSalvar={(nome, celular) => editar.mutate({ nome, celular })}
       />
+
+      {c && <PagamentoDialog comanda={c} open={cobrando} onClose={() => setCobrando(false)} onComandaFechada={() => router.push("/garcom")} />}
 
       <Dialog
         open={dialogo === "qr"}

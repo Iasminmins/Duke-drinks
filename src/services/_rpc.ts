@@ -1,4 +1,5 @@
 import { ServiceError } from "./_base";
+import { rpcUsaTokenCartaoPublico, rpcUsaTokenPublico, tokenCartaoPublico, tokenComandaPublica } from "@/lib/host";
 
 interface Resposta {
   ok: boolean;
@@ -16,7 +17,16 @@ interface Resposta {
 export async function rpc<T>(nome: string, ...args: unknown[]): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/rpc/${nome}`, {
+    const tokenComanda = typeof window !== "undefined" && rpcUsaTokenPublico(nome)
+      ? tokenComandaPublica(window.location.pathname)
+      : null;
+    const tokenCartao = typeof window !== "undefined" && rpcUsaTokenCartaoPublico(nome)
+      ? tokenCartaoPublico(window.location.pathname)
+      : null;
+    const query = tokenComanda
+      ? `?comanda=${encodeURIComponent(tokenComanda)}`
+      : tokenCartao ? `?cartao=${encodeURIComponent(tokenCartao)}` : "";
+    res = await fetch(`/api/rpc/${nome}${query}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ args }),

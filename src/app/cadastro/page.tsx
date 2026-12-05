@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { dominioApp } from "@/lib/host";
 import { mascaraCelular } from "@/lib/format";
+import { mascaraCpfCnpj, validarCpfCnpj } from "@/lib/documento-brasil";
 import { mensagemErro } from "@/lib/errors";
 import { PRODUTO, TIPOS_NEGOCIO, type TipoNegocio } from "@/lib/planos";
 import { cadastrarNegocio, verificarSlug } from "@/services/plataforma.service";
@@ -31,6 +32,7 @@ export default function CadastroPage() {
     responsavelNome: "",
     email: "",
     celular: "",
+    documento: "",
     login: "admin",
     senha: "",
   });
@@ -67,7 +69,7 @@ export default function CadastroPage() {
   }, [f.slug]);
 
   const m = useMutation({
-    mutationFn: () => cadastrarNegocio({ ...f, celular: f.celular.replace(/\D/g, "") }),
+    mutationFn: () => cadastrarNegocio({ ...f, celular: f.celular.replace(/\D/g, ""), documento: f.documento.replace(/\D/g, "") }),
     onSuccess: (r) => setPronto({ url: r.url, entrada: r.entrada, slug: r.slug }),
     onError: (e) => toast.error(mensagemErro(e)),
   });
@@ -105,6 +107,7 @@ export default function CadastroPage() {
     f.responsavelNome.trim().length >= 2 &&
     /\S+@\S+\.\S+/.test(f.email) &&
     f.celular.replace(/\D/g, "").length >= 10 &&
+    validarCpfCnpj(f.documento) &&
     /^[A-Za-z0-9._-]{3,}$/.test(f.login) &&
     f.senha.length >= 8 &&
     aceite;
@@ -176,6 +179,9 @@ export default function CadastroPage() {
               <Input id="c-cel" inputMode="tel" value={f.celular} onChange={(e) => set({ celular: mascaraCelular(e.target.value) })} placeholder="(24) 99999-8888" />
             </Field>
           </div>
+          <Field label="CPF ou CNPJ da empresa" htmlFor="c-documento" dica="Documento do titular que está adquirindo o sistema.">
+            <Input id="c-documento" inputMode="numeric" autoComplete="off" value={f.documento} onChange={(e) => set({ documento: mascaraCpfCnpj(e.target.value) })} placeholder="000.000.000-00 ou 00.000.000/0000-00" required aria-invalid={f.documento.length > 0 && !validarCpfCnpj(f.documento)} />
+          </Field>
 
           <p className="pt-3 text-lg font-bold">Seu acesso de administrador</p>
           <div className="grid gap-5 sm:grid-cols-2">

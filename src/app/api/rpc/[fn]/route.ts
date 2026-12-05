@@ -5,7 +5,9 @@ import { comTenant, um } from "@/server/db";
 import { SemSessao, type Ctx } from "@/server/comum";
 import { LIBERADAS_SEM_ASSINATURA, REGISTRO, REGISTRO_PLATAFORMA } from "@/server/registry";
 import { COOKIE, COOKIE_PLATAFORMA, DURACAO_MS, criarToken, lerToken } from "@/server/sessao";
-import { situacao, tenantDoHost, tenantPorId } from "@/server/tenant";
+import { situacao, tenantDoHost, tenantPorId, tenantPorTokenCartao, tenantPorTokenComanda } from "@/server/tenant";
+import { rpcUsaTokenCartaoPublico, rpcUsaTokenPublico, tokenCartaoPublico, tokenComandaPublica } from "@/lib/host";
+import { AsaasError } from "@/server/asaas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,6 +51,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ fn:
   // O endereço vale em subdomínios; no domínio central, a sessão assinada escolhe o tenant.
   const { plataforma, tenant: hostTenant } = await tenantDoHost(host);
   let tenant = hostTenant;
+  // Links públicos de comanda carregam o token no próprio caminho visto pelo cliente.
+  // No domínio central não existe subdomínio para inferir a loja, então a selecionamos pelo token,
+  // somente para RPCs públicas que ainda validam o token antes de expor ou alterar a comanda.
+  const tokenPublico = tokenComandaPublica(`/c/${req.nextUrl.searchParams.get("comanda") ?? ""}`);
+  if (plataforma && !tenant && tokenPublico && rpcUsaTokenPublico(fn)) {
+    tenant = await tenantPorTokenComanda(tokenPublico);
+  }
+  // O QR fixo do cartão usa /k/<token>; resolve a loja apenas para a operação
+  // pública de entrada, que confere o cartão ativo e os dígitos do celular.
+  if (plataforma && !tenant && fn === "entrarPorCartao" && rpcUsaTokenPublico(fn)) {
+    tenant = await tenantPorTokenCartao(String(args[0] ?? "").trim());
+  }
+  const tokenCartao = tokenCartaoPublico(`/k/${req.nextUrl.searchParams.get("cartao") ?? ""}`);
+  if (plataforma && !tenant && tokenCartao && rpcUsaTokenCartaoPublico(fn)) {
+    tenant = await tenantPorTokenCartao(tokenCartao);
+  }
   // Um link de entrada assinado pode trocar a empresa ativa sem depender do cookie anterior.
   if (plataforma && fn === "entrarComToken") {
     const entrada = lerToken(String(args[0] ?? ""));
@@ -126,6 +144,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ fn:
   } catch (e) {
     if (e instanceof SemSessao) {
       return NextResponse.json({ ok: false, erro: e.message, codigo: "PROIBIDO", semSessao: true }, { status: 401 });
+    }
+    if (e instanceof AsaasError) {
+      return erro(e.status && e.status < 500 ? e.status : e.status ? 503 : 503, e.message, "INVALIDO");
     }
     if (e instanceof ServiceError) return erro(STATUS[e.code] ?? 400, e.message, e.code);
     const code = (e as { code?: string })?.code;

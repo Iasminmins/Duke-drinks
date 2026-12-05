@@ -1,8 +1,8 @@
 import type { DocumentoFiscal, FormaPagamento, Produto, VendaBalcao } from "@/types";
 import { rpc } from "./_rpc";
 
-export interface ProdutoEstoque extends Pick<Produto, "id" | "nome" | "preco" | "codigoBarras" | "controlaEstoque" | "estoque" | "estoqueMinimo" | "unidade" | "esgotado"> {}
-export type MotivoMovimentoEstoque = "saldo_inicial" | "compra" | "devolucao" | "venda_balcao" | "perda" | "vencimento" | "consumo_interno" | "quebra" | "contagem" | "outro";
+export interface ProdutoEstoque extends Pick<Produto, "id" | "nome" | "preco" | "precoDelivery" | "codigoBarras" | "controlaEstoque" | "estoque" | "estoqueMinimo" | "unidade" | "esgotado"> {}
+export type MotivoMovimentoEstoque = "saldo_inicial" | "compra" | "devolucao" | "venda_balcao" | "venda_comanda" | "venda_comanda_cancelada" | "ajuste_comanda" | "perda" | "vencimento" | "consumo_interno" | "quebra" | "contagem" | "outro";
 
 export function buscarProdutoBalcao(codigo: string): Promise<ProdutoEstoque | null> {
   return rpc("buscarProdutoBalcao", codigo);
@@ -16,6 +16,7 @@ export function listarVendasBalcao(): Promise<VendaBalcao[]> {
 export function registrarVendaBalcao(dados: {
   itens: { produtoId: string; quantidade: number }[];
   forma: FormaPagamento;
+  canal: "loja_fisica" | "delivery";
   valorRecebido?: number;
   desconto?: number;
   clienteNome?: string;

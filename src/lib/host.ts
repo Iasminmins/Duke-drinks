@@ -37,6 +37,39 @@ export function resolverHost(hostBruto: string | null | undefined): Destino {
   return padrao ? { tipo: "tenant", slug: padrao } : { tipo: "plataforma" };
 }
 
+const RPCS_COM_TOKEN_PUBLICO = new Set([
+  "entrarPorQr",
+  "entrarPorCartao",
+  "getCardapio",
+  "getEstabelecimento",
+  "getComanda",
+  "chamarGarcom",
+  "pedirConta",
+  "criarPedido",
+]);
+
+const RPCS_COM_TOKEN_CARTAO_PUBLICO = new Set(["getCardapio"]);
+
+/** Retorna o token secreto somente para links de comanda válidos (/c/<24 hex>). */
+export function tokenComandaPublica(pathname: string): string | null {
+  const match = /^\/c\/([a-f0-9]{24})\/?$/i.exec(pathname);
+  return match?.[1] ?? null;
+}
+
+export function tokenCartaoPublico(pathname: string): string | null {
+  const match = /^\/k\/([a-f0-9]{24})\/?$/i.exec(pathname);
+  return match?.[1] ?? null;
+}
+
+/** Limita a resolução pública do tenant às operações necessárias ao cliente da comanda. */
+export function rpcUsaTokenPublico(nome: string): boolean {
+  return RPCS_COM_TOKEN_PUBLICO.has(nome);
+}
+
+export function rpcUsaTokenCartaoPublico(nome: string): boolean {
+  return RPCS_COM_TOKEN_CARTAO_PUBLICO.has(nome);
+}
+
 /** endereço público de um negócio, ex.: https://duke.seuapp.com.br */
 export function urlDoTenant(slug: string): string {
   const base = dominioApp();

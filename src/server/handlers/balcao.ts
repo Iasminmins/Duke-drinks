@@ -7,16 +7,16 @@ import { hashOperacao, quantidadeVendaValida, saldoPermiteVenda, vendaBalcaoPode
 import { query, tx, um, type Q } from "../db";
 import { exigir, exigirTenant, type Ctx } from "../comum";
 
-type Modulos = { balcao: boolean; estoque: boolean; nfce: boolean };
-type MotivoMovimento = "saldo_inicial" | "compra" | "devolucao" | "venda_balcao" | "perda" | "vencimento" | "consumo_interno" | "quebra" | "contagem" | "outro";
-const PRODUTO_BARRA_SQL = `select id, nome, preco, codigo_barras as "codigoBarras", controla_estoque as "controlaEstoque",
+type Modulos = { balcao: boolean; estoque: boolean; nfce: boolean; delivery: boolean };
+type MotivoMovimento = "saldo_inicial" | "compra" | "devolucao" | "venda_balcao" | "venda_comanda" | "venda_comanda_cancelada" | "ajuste_comanda" | "perda" | "vencimento" | "consumo_interno" | "quebra" | "contagem" | "outro";
+const PRODUTO_BARRA_SQL = `select id, nome, preco, preco_delivery as "precoDelivery", codigo_barras as "codigoBarras", controla_estoque as "controlaEstoque",
   estoque, estoque_minimo as "estoqueMinimo", unidade, esgotado from produtos`;
 const DOC_SQL = `select id, venda_id as "vendaId", status, numero, serie, chave_acesso as "chaveAcesso",
   protocolo, url_danfe as "urlDanfe", url_xml as "urlXml", url_qrcode as "urlQrcode", url_consulta_nf as "urlConsulta", mensagem from documentos_fiscais`;
 
 async function modulos() {
   const r = await um<{ modulos: Modulos }>(`select modulos from estabelecimento limit 1`);
-  return r?.modulos ?? { balcao: false, estoque: false, nfce: false };
+  return { balcao: r?.modulos?.balcao ?? false, estoque: r?.modulos?.estoque ?? false, nfce: r?.modulos?.nfce ?? false, delivery: r?.modulos?.delivery ?? false };
 }
 
 export async function buscarProdutoBalcao(ctx: Ctx, codigo: string) {
@@ -43,8 +43,8 @@ export async function listarMovimentosEstoque(ctx: Ctx) {
   exigir(ctx, "admin");
   if (!(await modulos()).estoque) throw new ServiceError("Ative o módulo de estoque nas configurações", "PROIBIDO");
   return query<{ id: string; criadoEm: string; produtoNome: string; tipo: string; motivo: MotivoMovimento; quantidade: number; observacao: string; usuarioNome: string }>(
-    `select m.id, m.criado_em as "criadoEm", p.nome as "produtoNome", m.tipo, m.motivo, m.quantidade, m.observacao, u.nome as "usuarioNome"
-      from movimentos_estoque m join produtos p on p.id=m.produto_id join usuarios u on u.id=m.usuario_id
+    `select m.id, m.criado_em as "criadoEm", p.nome as "produtoNome", m.tipo, m.motivo, m.quantidade, m.observacao, coalesce(u.nome, 'Pedido pelo QR') as "usuarioNome"
+      from movimentos_estoque m join produtos p on p.id=m.produto_id left join usuarios u on u.id=m.usuario_id
       order by m.criado_em desc limit 100`);
 }
 
@@ -89,12 +89,15 @@ async function vendaPorChave(c: Q, chave: string, hash: string): Promise<VendaBa
 }
 
 export async function registrarVendaBalcao(ctx: Ctx, d: {
-  itens: { produtoId: string; quantidade: number }[]; forma: FormaPagamento; valorRecebido?: number;
+    itens: { produtoId: string; quantidade: number }[]; forma: FormaPagamento; canal?: "loja_fisica" | "delivery"; valorRecebido?: number;
   desconto?: number; clienteNome?: string; clienteDocumento?: string; emitirNfce?: boolean; requestKey?: string;
 }): Promise<VendaBalcao> {
   const sessao = exigir(ctx, "caixa");
+  const canal = d.canal ?? "loja_fisica";
+  if (canal !== "loja_fisica" && canal !== "delivery") throw new ServiceError("Tipo de venda inválido");
   const m = await modulos();
   if (!m.balcao) throw new ServiceError("Ative o módulo de balcão nas configurações", "PROIBIDO");
+  if (canal === "delivery" && !m.delivery) throw new ServiceError("Ative o módulo de Delivery nas configurações", "PROIBIDO");
   if (!Array.isArray(d?.itens) || d.itens.length < 1 || d.itens.length > 100) throw new ServiceError("Adicione produtos à venda");
   const formas: FormaPagamento[] = ["dinheiro", "pix", "debito", "credito", "outro"];
   if (!formas.includes(d.forma)) throw new ServiceError("Forma de pagamento inválida");
@@ -117,6 +120,7 @@ export async function registrarVendaBalcao(ctx: Ctx, d: {
   if (clienteNome.length > 100) throw new ServiceError("O nome do consumidor deve ter no máximo 100 caracteres");
   const requestHash = hashOperacao({
     itens: [...agregados.entries()].sort(([a], [b]) => a.localeCompare(b)), forma: d.forma,
+    ...(canal === "delivery" ? { canal } : {}),
     valorRecebido: d.forma === "dinheiro" ? round2(Number(d.valorRecebido ?? 0)) : null,
     desconto: round2(Number(d.desconto ?? 0)), clienteNome, clienteDocumento,
     emitirNfce: !!d.emitirNfce,
@@ -126,7 +130,7 @@ export async function registrarVendaBalcao(ctx: Ctx, d: {
     if (!caixa) throw new ServiceError("Abra o caixa antes de registrar vendas", "PROIBIDO");
     const anterior = await vendaPorChave(c, requestKey, requestHash);
     if (anterior) return anterior;
-    const produtos = await query<Produto>(`select p.id, p.nome, p.preco, p.codigo_barras as "codigoBarras",
+    const produtos = await query<Produto>(`select p.id, p.nome, p.preco, p.preco_delivery as "precoDelivery", p.codigo_barras as "codigoBarras",
       p.controla_estoque as "controlaEstoque", p.estoque, p.estoque_minimo as "estoqueMinimo", p.unidade,
       p.descricao, p.categoria_id as "categoriaId", p.setor_id as "setorId", p.imagem_url as "imagemUrl",
       p.esgotado, p.ativo, p.destaque, p.ncm, p.cest, p.cfop, p.origem_icms as "origemIcms",
@@ -137,9 +141,10 @@ export async function registrarVendaBalcao(ctx: Ctx, d: {
     const linhas = produtos.map((p) => {
       const quantidade = agregados.get(p.id)!;
       if (!saldoPermiteVenda(!!p.controlaEstoque, p.estoque ?? 0, quantidade)) throw new ServiceError(`Estoque insuficiente para ${p.nome}. Saldo: ${p.estoque ?? 0} ${p.unidade ?? "un"}.`);
-      const total = round2(p.preco * quantidade);
+      const preco = canal === "delivery" ? p.precoDelivery ?? p.preco : p.preco;
+      const total = round2(preco * quantidade);
       subtotal = round2(subtotal + total);
-      return { p, quantidade, total };
+      return { p, quantidade, preco, total };
     });
     const desconto = round2(Number(d.desconto ?? 0));
     if (!Number.isFinite(desconto) || desconto < 0 || desconto > subtotal) throw new ServiceError("Desconto inválido");
@@ -165,9 +170,9 @@ export async function registrarVendaBalcao(ctx: Ctx, d: {
     }
     await c.query(`insert into pagamentos_venda_balcao (venda_id, caixa_id, forma, valor, valor_recebido, troco) values ($1,$2,$3,$4,$5,$6)`,
       [venda.id, caixa.id, d.forma, total, recebido, troco]);
-    for (const { p, quantidade, total: linhaTotal } of linhas) {
+    for (const { p, quantidade, preco, total: linhaTotal } of linhas) {
       await c.query(`insert into itens_venda_balcao (venda_id, produto_id, codigo_barras, nome, unidade, quantidade, preco_unitario, total)
-        values ($1,$2,$3,$4,$5,$6,$7,$8)`, [venda.id, p.id, p.codigoBarras ?? null, p.nome, p.unidade ?? "un", quantidade, p.preco, linhaTotal]);
+        values ($1,$2,$3,$4,$5,$6,$7,$8)`, [venda.id, p.id, p.codigoBarras ?? null, p.nome, p.unidade ?? "un", quantidade, preco, linhaTotal]);
       if (p.controlaEstoque) {
         await c.query(`update produtos set estoque=estoque-$2 where id=$1`, [p.id, quantidade]);
         await c.query(`insert into movimentos_estoque (produto_id, usuario_id, venda_id, tipo, motivo, quantidade, observacao)
@@ -181,8 +186,8 @@ export async function registrarVendaBalcao(ctx: Ctx, d: {
     const doc = d.emitirNfce ? await um<DocumentoFiscal>(`${DOC_SQL} where venda_id=$1`, [venda.id], c) : undefined;
     return {
       ...venda, status: "concluida", subtotal, desconto, total,
-      itens: linhas.map(({ p, quantidade, total: linhaTotal }) => ({ nome: p.nome, codigoBarras: p.codigoBarras ?? undefined,
-        unidade: p.unidade ?? "un", quantidade, precoUnitario: p.preco, total: linhaTotal })),
+      itens: linhas.map(({ p, quantidade, preco, total: linhaTotal }) => ({ nome: p.nome, codigoBarras: p.codigoBarras ?? undefined,
+        unidade: p.unidade ?? "un", quantidade, precoUnitario: preco, total: linhaTotal })),
       pagamento: { forma: d.forma, valor: total, valorRecebido: recebido ?? undefined, troco: troco ?? undefined },
       fiscal: doc,
     } as VendaBalcao;

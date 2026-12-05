@@ -2,6 +2,7 @@
 
 import type { Estabelecimento, VendaBalcao } from "@/types";
 import Image from "next/image";
+import { QRCodeSVG } from "qrcode.react";
 import { formatBRL } from "@/lib/format";
 import { FORMA_LABEL } from "@/lib/labels";
 
@@ -19,6 +20,7 @@ export function ComprovanteVenda({ venda, estabelecimento }: { venda: VendaBalca
         <Image src="/brand/receipt-checkmark-small.png" alt="" aria-hidden width={220} height={214} className="comprovante-logo" />
         <h1>{estabelecimento?.nome || "Comprovante de venda"}</h1>
         {estabelecimento?.endereco && <p>{estabelecimento.endereco}</p>}
+        {estabelecimento?.fiscalCnpj && <p>CNPJ {estabelecimento.fiscalCnpj}</p>}
         <strong>COMPROVANTE DE VENDA</strong>
       </header>
 
@@ -43,6 +45,25 @@ export function ComprovanteVenda({ venda, estabelecimento }: { venda: VendaBalca
         {venda.desconto > 0 && <p><span>Desconto</span><span>− {formatBRL(venda.desconto)}</span></p>}
         <p className="comprovante-total"><b>Total</b><b>{formatBRL(venda.total)}</b></p>
       </div>
+
+      {venda.fiscal && <section className="comprovante-fiscal">
+        {venda.fiscal.status === "autorizado" ? <>
+          <b className="comprovante-fiscal-titulo">NFC-e AUTORIZADA</b>
+          <p>Nota Fiscal de Consumidor Eletrônica</p>
+          <p>NFC-e {venda.fiscal.numero ?? "—"}{venda.fiscal.serie ? ` · Série ${venda.fiscal.serie}` : ""}</p>
+          {venda.fiscal.protocolo && <p>Protocolo de autorização: {venda.fiscal.protocolo}</p>}
+          {venda.fiscal.chaveAcesso && <p className="comprovante-fiscal-chave">Chave de acesso: {venda.fiscal.chaveAcesso}</p>}
+          {(venda.fiscal.urlQrcode || venda.fiscal.urlConsulta || venda.fiscal.urlDanfe) && <div className="comprovante-fiscal-qr">
+            <QRCodeSVG value={venda.fiscal.urlQrcode || venda.fiscal.urlConsulta || venda.fiscal.urlDanfe || ""} size={180} level="M" includeMargin title={`QR code da NFC-e ${venda.fiscal.numero ?? ""}`} />
+            <p>Acesse o documento fiscal oficial pelo QR Code</p>
+          </div>}
+          {venda.fiscal.urlDanfe && <p className="comprovante-fiscal-link">DANFE: {venda.fiscal.urlDanfe}</p>}
+        </> : <>
+          <b className="comprovante-fiscal-titulo">NFC-e {venda.fiscal.status}</b>
+          <p>A nota fiscal ainda não está autorizada. Este comprovante não substitui a NFC-e.</p>
+          {venda.fiscal.mensagem && <p>{venda.fiscal.mensagem}</p>}
+        </>}
+      </section>}
 
       <footer className="comprovante-pagamento">
         <p><span>Pagamento</span><b>{FORMA_LABEL[venda.pagamento.forma]}</b></p>

@@ -160,7 +160,9 @@ export async function alternarUsuarioAtivo(ctx: Ctx, id: string): Promise<Usuari
 // ------------------------------------------------------------------ estabelecimento
 const EST_SQL = `select id, nome, logo_url as "logoUrl", taxa_servico_padrao as "taxaServicoPadrao",
   horario_funcionamento as "horarioFuncionamento", mensagem_topo as "mensagemTopo", endereco,
-  cor_primaria as "corPrimaria", modulos,
+  cor_primaria as "corPrimaria", modulos, abas_ocultas_admin as "abasOcultasAdmin",
+  celular_obrigatorio_comanda as "celularObrigatorioComanda",
+  garcom_pode_receber_pagamento as "garcomPodeReceberPagamento",
   fiscal_cnpj as "fiscalCnpj", fiscal_ie as "fiscalIe", fiscal_uf as "fiscalUf",
   fiscal_codigo_municipio as "fiscalCodigoMunicipio", fiscal_regime as "fiscalRegime",
   fiscal_ambiente as "fiscalAmbiente" from estabelecimento limit 1`;
@@ -263,7 +265,10 @@ const COLUNAS_EST: Record<string, string> = {
   mensagemTopo: "mensagem_topo",
   endereco: "endereco",
   corPrimaria: "cor_primaria",
+  celularObrigatorioComanda: "celular_obrigatorio_comanda",
+  garcomPodeReceberPagamento: "garcom_pode_receber_pagamento",
   modulos: "modulos",
+  abasOcultasAdmin: "abas_ocultas_admin",
   fiscalCnpj: "fiscal_cnpj",
   fiscalIe: "fiscal_ie",
   fiscalUf: "fiscal_uf",
@@ -295,10 +300,26 @@ export async function salvarEstabelecimento(ctx: Ctx, dados: Partial<Estabelecim
       if (!m || typeof m.balcao !== "boolean" || typeof m.estoque !== "boolean" || typeof m.nfce !== "boolean") {
         throw new ServiceError("Selecione opções válidas para o estabelecimento");
       }
+      if (m.delivery !== undefined && typeof m.delivery !== "boolean") throw new ServiceError("Selecione opções válidas para o estabelecimento");
       if (m.nfce && !m.balcao) throw new ServiceError("A emissão fiscal precisa do módulo de caixa de balcão");
-      v = JSON.stringify(m);
+      v = JSON.stringify({ ...m, delivery: m.delivery ?? false });
+    } else if (k === "abasOcultasAdmin") {
+      const permitidas = new Set([
+        "/admin", "/admin/areas", "/caixa/balcao", "/garcom", "/kds/cozinha", "/kds/bar",
+        "/admin/categorias", "/admin/produtos", "/admin/produtos/etiquetas", "/admin/adicionais",
+        "/admin/setores", "/admin/estoque", "/caixa", "/caixa/dia", "/caixa/historico",
+        "/admin/comandas", "/admin/mesas", "/admin/usuarios", "/delivery", "/assinatura",
+      ]);
+      if (!Array.isArray(v) || v.some((href) => typeof href !== "string" || !permitidas.has(href))) {
+        throw new ServiceError("Selecione abas válidas para ocultar");
+      }
+      v = [...new Set((v as string[]).filter((href) => href !== "/admin/configuracoes"))];
     } else if (k === "fiscalAmbiente") {
       if (v !== "homologacao" && v !== "producao") throw new ServiceError("Ambiente fiscal inválido");
+    } else if (k === "celularObrigatorioComanda") {
+      if (typeof v !== "boolean") throw new ServiceError("Selecione se o celular será obrigatório");
+    } else if (k === "garcomPodeReceberPagamento") {
+      if (typeof v !== "boolean") throw new ServiceError("Selecione se o garçom pode receber pagamentos");
     } else if (k === "fiscalCnpj") {
       const cnpj = String(v ?? "").replace(/\D/g, "");
       if (cnpj && cnpj.length !== 14) throw new ServiceError("CNPJ fiscal deve ter 14 dígitos");
@@ -441,6 +462,15 @@ export interface Assinatura {
   trialAte?: string;
   pixChave?: string;
   whatsapp?: string;
+  asaasStatus?: string;
+  metodoPagamento?: "CREDIT_CARD" | "PIX" | "BOLETO";
+  checkoutUrl?: string;
+  invoiceUrl?: string;
+  pixQrCode?: string;
+  pixCopiaECola?: string;
+  quantidadeEstabelecimentos?: number;
+  quantidadeContratada?: number;
+  responsavelDocumento?: string;
 }
 
 /** situação da assinatura do negócio (funciona mesmo com o sistema bloqueado) */
@@ -449,10 +479,20 @@ export async function getAssinatura(ctx: Ctx): Promise<Assinatura> {
   const t = exigirTenant(ctx);
   const s = situacao(t);
   const p = planoDe(t.plano);
+  const faturamento = await poolPlataforma().query<{
+    quantidade: number; quantidadeContratada: number | null; valorMensal: number | null; status: string | null; metodo: "CREDIT_CARD" | "PIX" | "BOLETO" | null;
+    checkoutUrl: string | null; invoiceUrl: string | null; pixQrCode: string | null; pixCopiaECola: string | null; responsavelDocumento: string | null;
+  }>(
+    `select (select count(*)::int from tenants g where g.grupo_id=t.grupo_id and g.status <> 'cancelado') as quantidade,
+            a.status, a.quantidade as "quantidadeContratada", a.valor_mensal::float8 as "valorMensal",
+            a.metodo, a.checkout_url as "checkoutUrl", a.invoice_url as "invoiceUrl",
+            a.pix_qr_code as "pixQrCode", a.pix_copia_e_cola as "pixCopiaECola", t.responsavel_documento as "responsavelDocumento"
+       from tenants t left join assinaturas_asaas a on a.grupo_id=t.grupo_id where t.id=$1`, [t.id]);
+  const f = faturamento.rows[0];
   return {
     plano: p.id,
     planoNome: p.nome,
-    precoMensal: p.precoMensal,
+    precoMensal: f?.valorMensal ?? (f?.quantidade ? precoProfissionalPorQuantidade(f.quantidade) : p.precoMensal),
     status: s.status,
     liberado: s.liberado,
     diasRestantes: s.diasRestantes,
@@ -461,6 +501,15 @@ export async function getAssinatura(ctx: Ctx): Promise<Assinatura> {
     trialAte: t.trialAte ?? undefined,
     pixChave: process.env.PLATAFORMA_PIX_CHAVE || undefined,
     whatsapp: process.env.PLATAFORMA_WHATSAPP || undefined,
+    asaasStatus: f?.status ?? undefined,
+    metodoPagamento: f?.metodo ?? undefined,
+    checkoutUrl: f?.checkoutUrl ?? undefined,
+    invoiceUrl: f?.invoiceUrl ?? undefined,
+    pixQrCode: f?.pixQrCode ?? undefined,
+    pixCopiaECola: f?.pixCopiaECola ?? undefined,
+    quantidadeEstabelecimentos: f?.quantidade ?? 1,
+    quantidadeContratada: f?.quantidadeContratada ?? undefined,
+    responsavelDocumento: f?.responsavelDocumento ?? undefined,
   };
 }
 

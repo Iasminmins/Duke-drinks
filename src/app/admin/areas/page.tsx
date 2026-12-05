@@ -8,6 +8,7 @@ import {
   ChefHat,
   ClipboardList,
   ConciergeBell,
+  Eye,
   QrCode,
   Store,
   Tags,
@@ -144,7 +145,8 @@ export default function AreasAdminPage() {
               O cliente vê o cardápio publicado: produtos e categorias ativos, com seus preços e adicionais. Edite esses dados em Cardápio; depois abra uma comanda em Atendimento e use “Mostrar QR” para conferir a experiência.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link href="/admin/produtos"><Button size="sm"><Tags className="h-4 w-4" /> Editar cardápio</Button></Link>
+              <Link href="/admin/cardapio/visualizar"><Button size="sm"><Eye className="h-4 w-4" /> Visualizar cardápio</Button></Link>
+              <Link href="/admin/produtos"><Button size="sm" variant="secondary"><Tags className="h-4 w-4" /> Editar produtos e fotos</Button></Link>
               <Link href="/admin/comandas"><Button size="sm" variant="secondary"><QrCode className="h-4 w-4" /> Gerenciar QRs</Button></Link>
               <Link href="/garcom"><Button size="sm" variant="secondary"><ConciergeBell className="h-4 w-4" /> Testar no Atendimento</Button></Link>
             </div>

@@ -5,6 +5,10 @@ export function getCaixaAberto(): Promise<Caixa | null> {
   return rpc("getCaixaAberto");
 }
 
+export function caixaEstaAberto(): Promise<boolean> {
+  return rpc("caixaEstaAberto");
+}
+
 /** o usuário vem da sessão no servidor; o 2º argumento é ignorado (mantido por compatibilidade) */
 export function abrirCaixa(fundoInicial: number, _usuarioId?: string): Promise<Caixa> {
   void _usuarioId;

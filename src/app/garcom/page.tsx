@@ -3,20 +3,25 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BellRing, Plus, Receipt, Search } from "lucide-react";
+import { BellRing, Plus, Receipt, Search, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ClienteDialog } from "@/components/garcom/cliente-dialog";
+import { listarClientesDelivery } from "@/services/pedidos.service";
+import { getEstabelecimento } from "@/services/config.service";
 import { abrirComanda, listarCartoes, listarComandasAtivas, listarMesas } from "@/services/mesas.service";
+import { cancelarComanda } from "@/services/comandas.service";
 import { useNow } from "@/hooks/useNow";
 import { formatBRL, tempoDesde } from "@/lib/format";
 import { mensagemErro } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { ComandaDetalhada } from "@/types";
+import { useSession } from "@/stores/session";
 
 type Filtro = "todas" | "chamando" | "conta";
 const FILTROS: { id: Filtro; label: string }[] = [
@@ -30,12 +35,18 @@ const conta = (c: ComandaDetalhada) => c.status === "aguardando_pagamento";
 const peso = (c: ComandaDetalhada) => (chamando(c) ? 0 : conta(c) ? 1 : 2);
 
 export default function ComandasPage() {
+  const papel = useSession((s) => s.usuario?.papel);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const agora = useNow(30_000);
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busca, setBusca] = useState("");
   const [abrir, setAbrir] = useState(false);
+  const [excluir, setExcluir] = useState<ComandaDetalhada | null>(null);
+  const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
+  const deliveryAtivo = !!estQ.data && estQ.data.modulos?.delivery === true;
   const q = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
+  const clientesQ = useQuery({ queryKey: ["clientes-delivery"], queryFn: listarClientesDelivery, enabled: abrir && deliveryAtivo });
   const mesasQ = useQuery({ queryKey: ["mesas"], queryFn: listarMesas });
   const cartoesQ = useQuery({ queryKey: ["cartoes"], queryFn: listarCartoes });
 
@@ -49,6 +60,20 @@ export default function ComandasPage() {
           : `Comanda ${c.numero} aberta. Mostre o QR para o cliente.`,
       );
       router.push(`/garcom/comanda/${c.numero}`);
+    },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+
+  const removerComanda = useMutation({
+    mutationFn: () => cancelarComanda(excluir!.id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        queryClient.invalidateQueries({ queryKey: ["historico"] }),
+      ]);
+      toast.success("Comanda cancelada e removida das ativas");
+      setExcluir(null);
     },
     onError: (e) => toast.error(mensagemErro(e)),
   });
@@ -67,9 +92,10 @@ export default function ComandasPage() {
           <h1 className="font-display text-4xl">Comandas</h1>
           <p className="text-sm text-muted">{q.data ? `${todas.length} em andamento` : " "}</p>
         </div>
-        <Button onClick={() => setAbrir(true)}>
-          <Plus className="h-5 w-5" /> Nova comanda
-        </Button>
+        <div className="flex gap-2">
+          {papel !== "admin" && deliveryAtivo && <Link href="/delivery" className="inline-flex h-11 items-center gap-2 rounded-[10px] border border-line bg-surface px-3 text-sm"><Truck className="h-4 w-4" /> Delivery</Link>}
+          <Button onClick={() => setAbrir(true)}><Plus className="h-5 w-5" /> Nova comanda</Button>
+        </div>
       </div>
 
       <div className="relative mt-4">
@@ -108,29 +134,38 @@ export default function ComandasPage() {
         {q.isLoading && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[76px]" />)}
         {lista.map((c) => (
           <li key={c.id}>
-            <Link
-              href={`/garcom/comanda/${c.numero}`}
-              className={cn(
-                "flex items-center gap-3 rounded-card border-2 p-3 transition-transform active:scale-[0.98]",
-                chamando(c) ? "animate-pulse border-red bg-red-soft" : conta(c) ? "border-gold bg-gold-soft" : "border-ok/40 bg-ok-soft",
-              )}
-            >
-              <span className="grid h-14 min-w-14 place-items-center rounded-lg bg-bg px-2 font-display text-3xl leading-none text-gold">
-                {c.numero}
-              </span>
-              <span className="min-w-0 flex-1 leading-tight">
-                <span className="block truncate font-semibold">{c.clienteNome ?? "Sem nome"}</span>
-                <span className="block text-xs text-muted">
-                  {tempoDesde(c.abertaEm, agora)}
-                  {c.mesaNumero ? ` · Mesa ${c.mesaNumero}` : ""}
+            <div className={cn(
+              "flex items-center rounded-card border-2",
+              chamando(c) ? "animate-pulse border-red bg-red-soft" : conta(c) ? "border-gold bg-gold-soft" : "border-ok/40 bg-ok-soft",
+            )}>
+              <Link href={`/garcom/comanda/${c.numero}`} className="flex min-w-0 flex-1 items-center gap-3 p-3 transition-transform active:scale-[0.98]">
+                <span className="grid h-14 min-w-14 place-items-center rounded-lg bg-bg px-2 font-display text-3xl leading-none text-gold">
+                  {c.numero}
                 </span>
-              </span>
-              <span className="flex flex-col items-end gap-1">
-                <span className="font-semibold tabular-nums">{formatBRL(c.totais.total)}</span>
-                {chamando(c) && <BellRing className="h-4 w-4 text-danger-fg" />}
-                {conta(c) && <Receipt className="h-4 w-4 text-gold" />}
-              </span>
-            </Link>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block truncate font-semibold">{c.clienteNome ?? "Sem nome"}</span>
+                  <span className="block text-xs text-muted">
+                    {tempoDesde(c.abertaEm, agora)}
+                    {c.mesaNumero ? ` · Mesa ${c.mesaNumero}` : ""}
+                  </span>
+                </span>
+                <span className="flex flex-col items-end gap-1">
+                  <span className="font-semibold tabular-nums">{formatBRL(c.totais.total)}</span>
+                  {chamando(c) && <BellRing className="h-4 w-4 text-danger-fg" />}
+                  {conta(c) && <Receipt className="h-4 w-4 text-gold" />}
+                </span>
+              </Link>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="mr-2 shrink-0 text-danger-fg"
+                aria-label={`Excluir comanda ${c.numero}`}
+                onClick={() => setExcluir(c)}
+              >
+                <Trash2 className="h-4 w-4" /> <span className="hidden sm:inline">Excluir</span>
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -151,7 +186,20 @@ export default function ComandasPage() {
         loading={nova.isPending}
         mesas={mesasQ.data ?? []}
         cartoes={cartoesQ.data ?? []}
+        celularObrigatorio={estQ.data?.celularObrigatorioComanda ?? true}
+        clientes={clientesQ.data ?? []}
         onSalvar={(nome, celular, o) => nova.mutate({ nome, celular, mesaId: o.mesaId, numero: o.numero })}
+      />
+
+      <ConfirmDialog
+        open={excluir !== null}
+        onClose={() => setExcluir(null)}
+        onConfirm={() => removerComanda.mutate()}
+        titulo={excluir ? `Excluir comanda ${excluir.numero}?` : "Excluir comanda?"}
+        descricao="A comanda será cancelada e sairá da lista de ativas. O histórico e os pedidos serão mantidos. Comandas com pagamentos precisam ser estornadas no caixa antes."
+        confirmar="Excluir comanda"
+        perigo
+        loading={removerComanda.isPending}
       />
     </div>
   );

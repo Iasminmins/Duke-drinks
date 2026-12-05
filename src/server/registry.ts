@@ -9,6 +9,7 @@ import * as caixa from "./handlers/caixa";
 import * as relatorios from "./handlers/relatorios";
 import * as plataforma from "./handlers/plataforma";
 import * as balcao from "./handlers/balcao";
+import * as cobranca from "./handlers/asaas-billing";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type H = (ctx: Ctx, ...args: any[]) => Promise<unknown>;
@@ -38,6 +39,7 @@ export const REGISTRO: Record<string, H> = {
   getCardapio: cardapio.getCardapio,
   getCardapioAdmin: cardapio.getCardapioAdmin,
   salvarProduto: cardapio.salvarProduto,
+  salvarPrecoDelivery: cardapio.salvarPrecoDelivery,
   gerarCodigoBarrasInterno: cardapio.gerarCodigoBarrasInterno,
   alternarEsgotado: cardapio.alternarEsgotado,
   excluirProduto: cardapio.excluirProduto,
@@ -73,14 +75,22 @@ export const REGISTRO: Record<string, H> = {
   identificarCliente: comandas.identificarCliente,
   // pedidos
   criarPedido: pedidos.criarPedido,
+  criarPedidoDelivery: pedidos.criarPedidoDelivery,
+  listarDelivery: pedidos.listarDelivery,
+  avancarEntrega: pedidos.avancarEntrega,
+  maisVendidosDelivery: pedidos.maisVendidosDelivery,
+  listarClientesDelivery: pedidos.listarClientesDelivery,
+  salvarClienteDelivery: pedidos.salvarClienteDelivery,
   listarTickets: pedidos.listarTickets,
   avancarTicket: pedidos.avancarTicket,
   voltarTicket: pedidos.voltarTicket,
   marcarEntregue: pedidos.marcarEntregue,
   cancelarItem: pedidos.cancelarItem,
+  editarQuantidadeItem: pedidos.editarQuantidadeItem,
   notificacoesGarcom: pedidos.notificacoesGarcom,
   // caixa
   getCaixaAberto: caixa.getCaixaAberto,
+  caixaEstaAberto: caixa.caixaEstaAberto,
   abrirCaixa: caixa.abrirCaixa,
   registrarPagamento: caixa.registrarPagamento,
   estornarPagamento: caixa.estornarPagamento,
@@ -99,13 +109,16 @@ export const REGISTRO: Record<string, H> = {
   getResumoDashboard: relatorios.getResumoDashboard,
   // assinatura do negócio
   getAssinatura: acesso.getAssinatura,
+  iniciarAssinatura: cobranca.iniciarAssinatura,
+  alterarQuantidadeAssinatura: cobranca.alterarQuantidadeAssinatura,
+  cancelarAssinatura: cobranca.cancelarAssinatura,
   solicitarEstabelecimentos: acesso.solicitarEstabelecimentos,
   // painel do admin
   getPrimeirosPassos: acesso.getPrimeirosPassos,
 };
 
 /** com a assinatura vencida/suspensa, só isto funciona (entrar e ver como regularizar) */
-export const LIBERADAS_SEM_ASSINATURA = new Set(["login", "loginEmpresa", "acessarConta", "entrarComToken", "logout", "sessaoAtual", "getEstabelecimento", "getTipoNegocio", "getAssinatura", "solicitarEstabelecimentos", "listarEstabelecimentosAcessiveis", "alternarEstabelecimento"]);
+export const LIBERADAS_SEM_ASSINATURA = new Set(["login", "loginEmpresa", "acessarConta", "entrarComToken", "logout", "sessaoAtual", "getEstabelecimento", "getTipoNegocio", "getAssinatura", "iniciarAssinatura", "alterarQuantidadeAssinatura", "cancelarAssinatura", "solicitarEstabelecimentos", "listarEstabelecimentosAcessiveis", "alternarEstabelecimento"]);
 
 /** operações do domínio principal (site do produto + painel da plataforma) */
 export const REGISTRO_PLATAFORMA: Record<string, H> = {

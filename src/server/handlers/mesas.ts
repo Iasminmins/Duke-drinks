@@ -52,8 +52,12 @@ export async function abrirComanda(
   const sessao = exigir(ctx, "garcom", "caixa");
   const nome = String(dados?.nome ?? "").trim();
   if (nome.length < 2) throw new ServiceError("Informe o nome do cliente");
-  const celular = normalizarCelular(String(dados?.celular ?? ""));
-  if (!celular) throw new ServiceError("Informe o celular com DDD, ex.: (24) 99999-8888");
+  const brutoCelular = String(dados?.celular ?? "").trim();
+  const celular = normalizarCelular(brutoCelular);
+  const configCelular = await um<{ obrigatorio: boolean }>(`select celular_obrigatorio_comanda as obrigatorio from estabelecimento limit 1`);
+  const celularObrigatorio = configCelular?.obrigatorio ?? true;
+  if (brutoCelular && !celular) throw new ServiceError("Celular inválido. Use DDD + número, ex.: (24) 99999-8888");
+  if (celularObrigatorio && !celular) throw new ServiceError("Informe o celular com DDD, ex.: (24) 99999-8888");
   let mesaId: string | null = null;
   if (dados?.mesaId) {
     const mesa = await um<Mesa>(`${MESA_SQL} where id = $1 and ativa`, [dados.mesaId]);

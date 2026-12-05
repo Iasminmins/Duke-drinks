@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X, type LucideIcon } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Coroa } from "@/components/brand/coroa";
 import { UserMenu } from "./user-menu";
@@ -23,8 +23,9 @@ export interface ItemNav {
   filhos?: { href: string; label: string }[];
   exato?: boolean;
   somenteGrupo?: boolean;
+  colapsavel?: boolean;
   papeis?: ("admin" | "caixa" | "garcom" | "cozinha" | "bar")[];
-  modulo?: "balcao" | "estoque";
+  modulo?: "balcao" | "estoque" | "delivery";
 }
 
 /**
@@ -62,14 +63,30 @@ export function PainelShell({
     },
     onError: (e) => toast.error(mensagemErro(e)),
   });
-  const navVisivel = nav.filter((item) => {
-    if (item.papeis && usuario?.papel !== "admin" && !item.papeis.includes(usuario?.papel as NonNullable<typeof usuario>["papel"])) return false;
-    if (item.modulo && usuario?.papel !== "admin" && !estabelecimentoQ.data?.modulos?.[item.modulo]) return false;
-    return true;
+  const ocultas = usuario?.papel === "admin" ? new Set(estabelecimentoQ.data?.abasOcultasAdmin ?? []) : new Set<string>();
+  const navVisivel = nav.flatMap((item) => {
+    if (item.papeis && usuario?.papel !== "admin" && !item.papeis.includes(usuario?.papel as NonNullable<typeof usuario>["papel"])) return [];
+    if (item.modulo === "delivery" && (!estabelecimentoQ.data || estabelecimentoQ.data.modulos?.delivery !== true)) return [];
+    if (item.modulo && usuario?.papel !== "admin") {
+      const ativo = item.modulo === "delivery"
+        ? estabelecimentoQ.data?.modulos?.delivery === true
+        : estabelecimentoQ.data?.modulos?.[item.modulo];
+      if (!ativo) return [];
+    }
+    if (usuario?.papel === "admin" && !item.somenteGrupo && item.href !== "/admin/configuracoes" && ocultas.has(item.href)) return [];
+    const filhos = item.filhos?.filter((filho) => !ocultas.has(filho.href));
+    if (item.somenteGrupo && !filhos?.length) return [];
+    return [{ ...item, filhos }];
   });
   const [drawer, setDrawer] = useState(false);
   const [recolhido, setRecolhido] = useState(false);
   const [temaClaro, setTemaClaro] = useState(false);
+  const [gruposAbertos, setGruposAbertos] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const grupoAtivo = navVisivel.find((item) => item.colapsavel && item.filhos?.some((filho) => ativo(filho.href)));
+    if (grupoAtivo) setGruposAbertos((atuais) => ({ ...atuais, [grupoAtivo.href]: true }));
+  }, [path]);
 
   useEffect(() => {
     setTemaClaro(localStorage.getItem("comandou:tema-painel") === "claro");
@@ -100,8 +117,18 @@ export function PainelShell({
         return (
           <div key={item.href}>
             {item.somenteGrupo ? (
-              <div role="heading" aria-level={2} title={mini ? item.label : undefined} className={cn("flex h-10 items-center gap-3 px-3 text-xs font-semibold uppercase tracking-wider text-subtle", mini && "justify-center px-0")}>
-                <Icon className="h-4 w-4 shrink-0" />{!mini && <span>{item.label}</span>}
+              <div role="heading" aria-level={2} title={mini ? item.label : undefined}>
+                {item.colapsavel ? <button
+                  type="button"
+                  aria-expanded={gruposAbertos[item.href] ?? !!item.filhos?.some((filho) => ativo(filho.href))}
+                  aria-controls={`nav-grupo-${item.href.replace(/[^a-z0-9]/gi, "-")}`}
+                  onClick={() => setGruposAbertos((atuais) => ({ ...atuais, [item.href]: !(atuais[item.href] ?? !!item.filhos?.some((filho) => ativo(filho.href))) }))}
+                  className={cn("flex h-10 w-full items-center gap-3 px-3 text-left text-xs font-semibold uppercase tracking-wider text-subtle", mini && "justify-center px-0")}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />{!mini && <><span>{item.label}</span><ChevronDown className={cn("ml-auto h-4 w-4 transition-transform", (gruposAbertos[item.href] ?? !!item.filhos?.some((filho) => ativo(filho.href))) && "rotate-180")} /></>}
+                </button> : <div className={cn("flex h-10 items-center gap-3 px-3 text-xs font-semibold uppercase tracking-wider text-subtle", mini && "justify-center px-0")}>
+                  <Icon className="h-4 w-4 shrink-0" />{!mini && <span>{item.label}</span>}
+                </div>}
               </div>
             ) : <Link
               href={item.href}
@@ -118,7 +145,7 @@ export function PainelShell({
               {!mini && on && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-gold" />}
             </Link>}
             {!mini && item.filhos && (
-              <div className="ml-6 mt-1 space-y-0.5 border-l border-line pl-3">
+              <div id={item.colapsavel ? `nav-grupo-${item.href.replace(/[^a-z0-9]/gi, "-")}` : undefined} hidden={item.colapsavel && !(gruposAbertos[item.href] ?? !!item.filhos.some((filho) => ativo(filho.href)))} className="ml-6 mt-1 space-y-0.5 border-l border-line pl-3">
                 {item.filhos.map((f) => (
                   <Link
                     key={f.href}
@@ -150,7 +177,7 @@ export function PainelShell({
         )}
       >
         <div className={cn("flex h-20 items-center border-b border-line", recolhido ? "justify-center" : "px-6")}>
-          {recolhido ? <Coroa className="h-5 w-7 text-gold" /> : <Logo compacto />}
+          {recolhido ? <Coroa className="h-5 w-7 text-gold" /> : <Logo compacto marcaAtual={{ nome: estabelecimentoQ.data?.nome ?? "", logoUrl: estabelecimentoQ.data?.logoUrl ?? null }} />}
           {!recolhido && <span className="ml-3 rounded-md bg-surface px-2 py-0.5 text-[11px] uppercase tracking-wider text-muted">{titulo}</span>}
         </div>
         <div className="flex-1 overflow-y-auto p-3">
@@ -173,7 +200,7 @@ export function PainelShell({
           <div className="absolute inset-0 bg-black/70" onClick={() => setDrawer(false)} aria-hidden />
           <aside className="absolute inset-y-0 left-0 flex w-72 animate-fade-in flex-col border-r border-line bg-bg-soft">
             <div className="flex h-16 items-center justify-between border-b border-line px-4">
-              <Logo compacto />
+              <Logo compacto marcaAtual={{ nome: estabelecimentoQ.data?.nome ?? "", logoUrl: estabelecimentoQ.data?.logoUrl ?? null }} />
               <button onClick={() => setDrawer(false)} aria-label="Fechar menu" className="grid h-10 w-10 place-items-center rounded-lg hover:bg-surface">
                 <X className="h-5 w-5" />
               </button>
@@ -196,7 +223,7 @@ export function PainelShell({
           </button>
           <ol className="flex min-w-0 items-center gap-1.5 text-sm" aria-label="Você está em">
             {trilha.map((m, i) => (
-              <li key={m.href} className="flex min-w-0 items-center gap-1.5">
+              <li key={m.href} className={cn("flex min-w-0 items-center gap-1.5", i < trilha.length - 1 && "hidden sm:flex")}>
                 {i > 0 && <ChevronRight className="h-4 w-4 shrink-0 text-subtle" />}
                 {i === trilha.length - 1 ? (
                   <h1 className="truncate font-display text-xl text-cream lg:text-2xl">{m.label}</h1>

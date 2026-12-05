@@ -1,4 +1,4 @@
-import { CreditCard, LayoutDashboard, LayoutGrid, QrCode, Settings, Soup, Ticket, Users, Warehouse, Boxes, ScanBarcode, ConciergeBell, ChefHat, Files, History, Wallet } from "lucide-react";
+import { CreditCard, LayoutDashboard, LayoutGrid, QrCode, Settings, Soup, Ticket, Users, Warehouse, Boxes, ScanBarcode, ConciergeBell, ChefHat, Files, History, Wallet, Truck, Plus } from "lucide-react";
 import type { ItemNav } from "@/components/layout/painel-shell";
 
 export const ADMIN_NAV: ItemNav[] = [
@@ -25,14 +25,16 @@ export const ADMIN_NAV: ItemNav[] = [
       { href: "/admin/categorias", label: "Categorias" },
       { href: "/admin/produtos", label: "Produtos" },
       { href: "/admin/produtos/etiquetas", label: "Códigos de barras" },
-      { href: "/admin/adicionais", label: "Adicionais" },
     ],
   },
+  { href: "/admin/adicionais", label: "Adicionais", icon: Plus },
   { href: "/admin/setores", label: "Setores", icon: Warehouse },
   { href: "/admin/estoque", label: "Estoque", icon: Boxes, modulo: "estoque" },
   { href: "/caixa", label: "Comandas", icon: Ticket, exato: true },
   { href: "/caixa/dia", label: "Caixa do dia", icon: Wallet },
   { href: "/caixa/historico", label: "Histórico", icon: History },
+  { href: "/delivery", label: "Delivery", icon: Truck, modulo: "delivery" },
+  { href: "/admin/clientes", label: "Clientes", icon: Users, modulo: "delivery" },
   { href: "/admin/comandas", label: "Cartões de comanda", icon: Files },
   { href: "/admin/mesas", label: "Mesas", icon: QrCode },
   { href: "/admin/usuarios", label: "Usuários", icon: Users },
@@ -43,6 +45,7 @@ export const ADMIN_NAV: ItemNav[] = [
 export const ADMIN_MIGALHAS: Record<string, string> = {
   "/admin": "Dashboard",
   "/admin/areas": "Áreas de trabalho",
+  "/admin/cardapio/visualizar": "Prévia do cardápio",
   "/admin/produtos": "Produtos",
   "/admin/produtos/etiquetas": "Etiquetas de produtos",
   "/admin/categorias": "Categorias",
@@ -52,11 +55,13 @@ export const ADMIN_MIGALHAS: Record<string, string> = {
   "/admin/comandas": "Cartões de comanda",
   "/admin/mesas": "Mesas",
   "/admin/usuarios": "Usuários",
+  "/admin/clientes": "Clientes",
   "/admin/configuracoes": "Configurações",
   "/caixa": "Comandas",
   "/caixa/balcao": "Balcão",
   "/caixa/dia": "Caixa do dia",
   "/caixa/historico": "Histórico",
+  "/delivery": "Delivery",
   "/garcom": "Atendimento",
   "/kds": "Produção",
   "/assinatura": "Assinatura",

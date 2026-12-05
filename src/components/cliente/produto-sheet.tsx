@@ -31,19 +31,24 @@ export function ProdutoSheet({
   textoBotao?: string;
 }) {
   const [qtd, setQtd] = useState(1);
+  const [peso, setPeso] = useState("1");
   const [sel, setSel] = useState<string[]>([]);
   const [obs, setObs] = useState("");
 
   useEffect(() => {
     setQtd(1);
+    setPeso("1");
     setSel([]);
     setObs("");
   }, [produto?.id]);
 
   if (!produto) return null;
+  const porPeso = produto.unidade?.trim().toLowerCase() === "kg";
   const opcoes = adicionais.filter((a) => produto.adicionaisIds.includes(a.id));
   const escolhidos = opcoes.filter((a) => sel.includes(a.id));
-  const total = round2((produto.preco + escolhidos.reduce((s, a) => s + a.preco, 0)) * qtd);
+  const quantidadeAtual = porPeso ? Number(peso.replace(",", ".")) : qtd;
+  const quantidadeValida = Number.isFinite(quantidadeAtual) && quantidadeAtual > 0 && quantidadeAtual <= 50;
+  const total = round2((produto.preco + escolhidos.reduce((s, a) => s + a.preco, 0)) * (quantidadeValida ? quantidadeAtual : 0));
 
   return (
     <Dialog
@@ -54,7 +59,13 @@ export function ProdutoSheet({
       esconderTitulo
       rodape={
         <div className="flex items-center gap-3">
-          <div className="flex h-14 shrink-0 items-center rounded-[10px] border border-line bg-surface">
+          {porPeso ? (
+            <label className="flex h-14 shrink-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-3">
+              <span className="text-xs text-muted">kg</span>
+              <input aria-label="Peso em kg" type="text" inputMode="decimal" placeholder="0,500" value={peso}
+                onChange={(e) => setPeso(e.target.value)} className="w-20 bg-transparent text-center text-lg font-semibold tabular-nums outline-none" />
+            </label>
+          ) : <div className="flex h-14 shrink-0 items-center rounded-[10px] border border-line bg-surface">
             <button
               aria-label="Diminuir quantidade"
               onClick={() => setQtd((q) => Math.max(1, q - 1))}
@@ -67,12 +78,13 @@ export function ProdutoSheet({
             <button aria-label="Aumentar quantidade" onClick={() => setQtd((q) => Math.min(30, q + 1))} className="grid h-14 w-11 place-items-center text-muted hover:text-cream">
               <Plus className="h-5 w-5" />
             </button>
-          </div>
+          </div>}
           <Button
             size="lg"
             block
             className="min-w-0 justify-between px-4"
-            onClick={() => onAdd({ produto, quantidade: qtd, adicionais: escolhidos, observacao: obs.trim() || undefined })}
+            disabled={porPeso ? !quantidadeValida : !Number.isFinite(qtd) || qtd <= 0 || qtd > 50}
+            onClick={() => onAdd({ produto, quantidade: porPeso ? Math.round(quantidadeAtual * 1000) / 1000 : qtd, adicionais: escolhidos, observacao: obs.trim() || undefined })}
           >
             <span className="truncate">{textoBotao}</span>
             <span className="font-display text-2xl leading-none">{formatBRL(total)}</span>
@@ -86,7 +98,7 @@ export function ProdutoSheet({
       <div className="pt-4">
         <h2 className="font-display text-3xl leading-none">{produto.nome}</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">{produto.descricao}</p>
-        <p className="mt-3 font-display text-2xl text-gold">{formatBRL(produto.preco)}</p>
+        <p className="mt-3 font-display text-2xl text-gold">{formatBRL(produto.preco)}{porPeso ? "/kg" : ""}</p>
       </div>
 
       {opcoes.length > 0 && (

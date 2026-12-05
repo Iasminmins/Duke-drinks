@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Banknote, CreditCard, QrCode, Wallet, WalletCards, type LucideIcon } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
@@ -24,10 +24,11 @@ const ICONE: Record<FormaPagamento, LucideIcon> = {
   outro: Wallet,
 };
 
-export function PagamentoDialog({ comanda, open, onClose }: { comanda: ComandaDetalhada; open: boolean; onClose: () => void }) {
+export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { comanda: ComandaDetalhada; open: boolean; onClose: () => void; onComandaFechada?: () => void }) {
   const usuario = useSession((s) => s.usuario)!;
+  const qc = useQueryClient();
   const restante = comanda.totais.restante;
-  const [forma, setForma] = useState<FormaPagamento>("pix");
+  const [forma, setForma] = useState<FormaPagamento>(comanda.formaPagamentoDelivery ?? "pix");
   const [valor, setValor] = useState(restante);
   const [recebido, setRecebido] = useState(restante);
   const [pessoas, setPessoas] = useState(2);
@@ -55,9 +56,9 @@ export function PagamentoDialog({ comanda, open, onClose }: { comanda: ComandaDe
       setTentativaRecuperada(false);
       setValor(restante);
       setRecebido(restante);
-      setForma("pix");
+      setForma(comanda.formaPagamentoDelivery ?? "pix");
     }
-  }, [open, restante, comanda.id]);
+  }, [open, restante, comanda.id, comanda.formaPagamentoDelivery]);
 
   const troco = forma === "dinheiro" ? round2(Math.max(recebido - valor, 0)) : 0;
   const erroValor = tentativaRecuperada ? undefined : valor <= 0 ? "Informe o valor" : valor > restante + 0.001 ? `Máximo ${formatBRL(restante)}` : undefined;
@@ -73,7 +74,7 @@ export function PagamentoDialog({ comanda, open, onClose }: { comanda: ComandaDe
       const d = dadosTentativa.current;
       return registrarPagamento({ ...d!, usuarioId: usuario.id });
     },
-    onSuccess: ({ comandaFechada }) => {
+    onSuccess: async ({ comandaFechada }) => {
       toast.success(
         comandaFechada
           ? `Comanda ${comanda.numero} quitada`
@@ -84,7 +85,15 @@ export function PagamentoDialog({ comanda, open, onClose }: { comanda: ComandaDe
       dadosTentativa.current = null;
       requestKey.current = null;
       setTentativaRecuperada(false);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["comandas-ativas"] }),
+        qc.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        qc.invalidateQueries({ queryKey: ["comanda", comanda.id] }),
+        qc.invalidateQueries({ queryKey: ["historico"] }),
+        qc.invalidateQueries({ queryKey: ["resumo-caixa"] }),
+      ]);
       onClose();
+      if (comandaFechada) onComandaFechada?.();
     },
     onError: (e) => { setTentativaRecuperada(true); toast.error(mensagemErro(e)); },
   });
@@ -95,7 +104,7 @@ export function PagamentoDialog({ comanda, open, onClose }: { comanda: ComandaDe
       open={open}
       onClose={onClose}
       titulo={`Registrar pagamento · Comanda ${comanda.numero}`}
-      descricao={`Restante a receber: ${formatBRL(restante)}`}
+      descricao={`Restante a receber: ${formatBRL(restante)}${usuario.papel === "garcom" ? " · Registrado no caixa aberto com seu usuário." : ""}`}
       largura="lg"
       rodape={
         <Button size="lg" block disabled={!!erroValor || !!erroRecebido} loading={m.isPending} onClick={() => m.mutate()}>
@@ -136,7 +145,7 @@ export function PagamentoDialog({ comanda, open, onClose }: { comanda: ComandaDe
         setTentativaRecuperada(false);
         setValor(restante);
         setRecebido(restante);
-        setForma("pix");
+        setForma(comanda.formaPagamentoDelivery ?? "pix");
         m.reset();
       }}>Conferi o histórico · limpar tentativa pendente</button>}
 

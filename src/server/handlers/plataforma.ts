@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { normalizarCelular } from "@/lib/celular";
+import { validarCpfCnpj } from "@/lib/documento-brasil";
 import { slugReservado, urlDaPlataforma } from "@/lib/host";
 import { MODELO_POR_TIPO, PRODUTO, TIPOS_NEGOCIO, type TipoNegocio } from "@/lib/planos";
 import { ServiceError } from "@/services/_base";
@@ -11,6 +12,7 @@ import { bloqueado, limpar, registrarFalha } from "../limite";
 import { criarToken, senhaPlataformaConfere } from "../sessao";
 import { esquecerTenant } from "../tenant";
 import type { Ctx } from "../comum";
+import { sincronizarPrecoGrupoAsaas } from "./asaas-billing";
 
 /**
  * Operações do domínio principal (site do produto). Elas não pertencem a nenhum negócio,
@@ -45,6 +47,7 @@ export interface NovoNegocio {
   responsavelNome: string;
   email: string;
   celular: string;
+  documento: string;
   login: string;
   senha: string;
 }
@@ -62,6 +65,7 @@ export async function cadastrarNegocio(ctx: Ctx, d: NovoNegocio): Promise<{ slug
   const responsavel = String(d?.responsavelNome ?? "").trim();
   const email = String(d?.email ?? "").trim().toLowerCase();
   const celular = normalizarCelular(String(d?.celular ?? ""));
+  const documento = String(d?.documento ?? "").replace(/\D/g, "");
   const login = String(d?.login ?? "").trim();
   const senha = String(d?.senha ?? "");
   const tipo = TIPOS_NEGOCIO.some((t) => t.id === d?.tipo) ? d.tipo : "outro";
@@ -70,6 +74,7 @@ export async function cadastrarNegocio(ctx: Ctx, d: NovoNegocio): Promise<{ slug
   if (responsavel.length < 2) throw new ServiceError("Informe seu nome");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ServiceError("E-mail inválido");
   if (!celular) throw new ServiceError("Celular inválido. Use DDD + número");
+  if (!validarCpfCnpj(documento)) throw new ServiceError("Informe um CPF ou CNPJ válido da empresa");
   if (!/^[A-Za-z0-9._-]{3,}$/.test(login)) throw new ServiceError("Usuário: mínimo 3 caracteres, sem espaços");
   if (senha.length < 8) throw new ServiceError("A senha precisa de pelo menos 8 caracteres");
 
@@ -85,9 +90,9 @@ export async function cadastrarNegocio(ctx: Ctx, d: NovoNegocio): Promise<{ slug
     await c.query("begin");
     await c.query("insert into grupos_estabelecimentos (id, nome) values ($1, $2)", [grupoId, nomeNegocio]);
     await c.query(
-      `insert into tenants (id, slug, tipo, plano, status, trial_ate, responsavel_nome, responsavel_email, responsavel_celular, grupo_id)
-       values ($1, $2, $3, 'profissional', 'trial', now() + make_interval(days => $4), $5, $6, $7, $8)`,
-      [id, v.slug, tipo, PRODUTO.diasTeste, responsavel, email, celular, grupoId],
+      `insert into tenants (id, slug, tipo, plano, status, trial_ate, responsavel_nome, responsavel_email, responsavel_celular, responsavel_documento, grupo_id)
+       values ($1, $2, $3, 'profissional', 'trial', now() + make_interval(days => $4), $5, $6, $7, $8, $9)`,
+      [id, v.slug, tipo, PRODUTO.diasTeste, responsavel, email, celular, documento, grupoId],
     );
     // daqui em diante tudo é gravado como sendo deste negócio (default das colunas = app.eid)
     await c.query("select set_config('app.eid', $1, true)", [id]);
@@ -330,7 +335,13 @@ export async function plataformaVincularEstabelecimento(ctx: Ctx, solicitacaoId:
     const total = await c.query<{ n: number }>("select count(*)::int as n from tenants where grupo_id=$1", [p.grupoId]);
     await c.query("update solicitacoes_estabelecimentos set status='em_contato', atualizado_em=now() where id=$1", [String(solicitacaoId)]);
     await c.query("commit");
-    return Number(total.rows[0].n);
+    const quantidade = Number(total.rows[0].n);
+    try {
+      await sincronizarPrecoGrupoAsaas(p.grupoId, quantidade);
+    } catch (erro) {
+      console.error("[asaas:ajuste-proximo-ciclo]", erro instanceof Error ? erro.message : "falha ao atualizar recorrência");
+    }
+    return quantidade;
   } catch (e) {
     await c.query("rollback").catch(() => {});
     throw e;

@@ -1,22 +1,42 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ClipboardCheck, ClipboardList, Receipt, TrendingUp, ScanBarcode, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, ClipboardList, Receipt, TrendingUp, ScanBarcode, Truck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, Input, Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, EmptyState } from "@/components/ui/empty-state";
 import { getResumoDashboard } from "@/services/relatorios.service";
+import { maisVendidosDelivery } from "@/services/pedidos.service";
 import { FORMA_LABEL } from "@/lib/labels";
 import { formatBRL } from "@/lib/format";
 import { Suspense } from "react";
 import { PrimeirosPassos } from "@/components/admin/primeiros-passos";
 import { getEstabelecimento } from "@/services/config.service";
 
+const hojeSP = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const shiftDate = (date: string, days: number) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+function intervalo(modo: "semana" | "mes" | "ano", referencia: string): [string, string] {
+  const d = new Date(`${referencia}T00:00:00Z`);
+  if (modo === "ano") return [`${referencia.slice(0, 4)}-01-01`, `${referencia.slice(0, 4)}-12-31`];
+  if (modo === "mes") return [`${referencia.slice(0, 7)}-01`, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10)];
+  const inicio = shiftDate(referencia, -((d.getUTCDay() + 6) % 7));
+  return [inicio, shiftDate(inicio, 6)];
+}
+
 export default function Dashboard() {
-  const q = useQuery({ queryKey: ["dashboard"], queryFn: getResumoDashboard });
+  const [modo, setModo] = useState<"semana" | "mes" | "ano">("mes");
+  const [referencia, setReferencia] = useState(hojeSP());
+  const [aba, setAba] = useState<"geral" | "delivery">("geral");
+  const [de, ate] = intervalo(modo, referencia || hojeSP());
+  const q = useQuery({ queryKey: ["dashboard", de, ate, modo], queryFn: () => getResumoDashboard(de, ate, modo) });
   const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
+  const deliveryAtivo = !!estQ.data && estQ.data.modulos?.delivery === true;
+  const deliveryQ = useQuery({ queryKey: ["dashboard-delivery-mais-vendidos", de, ate], queryFn: () => maisVendidosDelivery(de, ate), enabled: deliveryAtivo });
+  useEffect(() => { if (!deliveryAtivo) setAba("geral"); }, [deliveryAtivo]);
 
   if (q.isError) return <ErrorState onRetry={() => q.refetch()} />;
   const d = q.data;
@@ -28,10 +48,21 @@ export default function Dashboard() {
       <Suspense>
         <PrimeirosPassos />
       </Suspense>
-      {estQ.data?.modulos?.balcao && <Link href="/caixa/balcao" className="flex min-h-14 items-center gap-3 rounded-card border border-gold/50 bg-gold-soft px-4 py-3 font-semibold text-cream transition-colors hover:bg-gold/20"><ScanBarcode className="h-5 w-5 shrink-0 text-gold" /><span className="flex-1">Abrir Caixa de balcão</span><span className="text-sm text-muted">Bipar produto e registrar venda →</span></Link>}
-      <p className="text-sm text-muted">Indicadores das últimas 24 horas (cobre o expediente que vira a meia-noite).</p>
+      {estQ.data?.modulos?.balcao && <Link href="/caixa/balcao" className="flex min-h-14 items-center gap-3 rounded-card border border-gold/50 bg-gold-soft px-4 py-3 font-semibold text-cream transition-colors hover:bg-gold/20"><ScanBarcode className="h-5 w-5 shrink-0 text-gold" /><span className="min-w-0 flex-1">Abrir Caixa de balcão</span><span className="hidden shrink-0 text-sm text-muted sm:inline">Bipar produto e registrar venda →</span></Link>}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div><p className="text-sm text-muted">Vendas por período</p><div className="mt-3 inline-flex rounded-xl border border-line bg-surface p-1" role="tablist" aria-label="Visão do dashboard">
+          <button role="tab" aria-selected={aba === "geral"} onClick={() => setAba("geral")} className={`rounded-lg px-4 py-2 text-sm ${aba === "geral" ? "bg-gold-soft font-semibold text-gold" : "text-muted"}`}>Visão geral</button>
+          {deliveryAtivo && <button role="tab" aria-selected={aba === "delivery"} onClick={() => setAba("delivery")} className={`rounded-lg px-4 py-2 text-sm ${aba === "delivery" ? "bg-gold-soft font-semibold text-gold" : "text-muted"}`}>Delivery</button>}
+        </div></div>
+        <div className="grid w-full gap-3 sm:w-auto sm:grid-cols-3">
+          <Field label="Período"><Select value={modo} onChange={(e) => setModo(e.target.value as "semana" | "mes" | "ano")}><option value="semana">Semana</option><option value="mes">Mês</option><option value="ano">Ano</option></Select></Field>
+          <Field label={modo === "ano" ? "Ano de referência" : "Data de referência"}><Input type={modo === "ano" ? "number" : "date"} min={modo === "ano" ? "2000" : undefined} max={modo === "ano" ? "2100" : undefined} value={modo === "ano" ? referencia.slice(0, 4) : referencia} onChange={(e) => setReferencia(modo === "ano" ? `${e.target.value || hojeSP().slice(0, 4)}-01-01` : e.target.value)} /></Field>
+          <div className="self-end pb-2 text-xs text-muted">{de.split("-").reverse().join("/")} – {ate.split("-").reverse().join("/")}</div>
+        </div>
+      </div>
+      {aba === "geral" && <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi icon={TrendingUp} label="Faturamento" valor={d && formatBRL(d.faturamentoDia)} destaque />
+        <Kpi icon={TrendingUp} label="Faturamento do período" valor={d && formatBRL(d.faturamentoDia)} destaque />
         <Kpi icon={Receipt} label="Ticket médio" valor={d && formatBRL(d.ticketMedio)} />
         <Kpi icon={ClipboardCheck} label="Comandas fechadas" valor={d && String(d.comandasFechadas)} />
         <Kpi icon={ClipboardList} label="Comandas abertas agora" valor={d && String(d.comandasAbertas)} />
@@ -39,7 +70,7 @@ export default function Dashboard() {
 
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader><CardTitle>Faturamento por horário</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{modo === "ano" ? "Faturamento por mês" : "Faturamento por dia"}</CardTitle></CardHeader>
           <div className="h-72 p-4">
             {!d ? (
               <Skeleton className="h-full w-full" />
@@ -47,7 +78,7 @@ export default function Dashboard() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={d.porHora} margin={{ left: 0, right: 8, top: 8 }}>
                   <CartesianGrid vertical={false} stroke="var(--color-line)" strokeDasharray="3 3" />
-                  <XAxis dataKey="hora" tick={{ fill: "var(--color-muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="hora" interval={modo === "mes" ? 4 : 0} tick={{ fill: "var(--color-muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
                   <YAxis
                     tick={{ fill: "var(--color-muted)", fontSize: 12 }}
                     axisLine={false}
@@ -111,6 +142,18 @@ export default function Dashboard() {
           </ol>
         )}
       </Card>
+      </>}
+      {aba === "delivery" && deliveryAtivo && <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <Kpi icon={Truck} label="Pedidos de delivery" valor={d && String(d.pedidosDelivery)} destaque />
+          <Kpi icon={TrendingUp} label="Faturamento do delivery" valor={d && formatBRL(d.faturamentoDelivery)} />
+          <Kpi icon={Receipt} label="Participação no faturamento" valor={d && `${d.faturamentoDia > 0 ? Math.round((d.faturamentoDelivery / d.faturamentoDia) * 100) : 0}%`} />
+        </div>
+        <Card>
+          <CardHeader><CardTitle>Mais vendidos no Delivery</CardTitle></CardHeader>
+          {deliveryQ.isLoading ? <div className="p-5 text-sm text-muted">Carregando vendas do delivery…</div> : deliveryQ.isError ? <div className="p-4"><ErrorState onRetry={() => deliveryQ.refetch()} /></div> : !deliveryQ.data?.length ? <EmptyState compacto titulo="Sem vendas de delivery no período" /> : <ol className="divide-y divide-line">{deliveryQ.data.map((p, i) => <li key={`${p.nome}-${p.unidade ?? ""}`} className="flex items-center gap-3 p-4"><span className="font-display text-2xl text-gold">{i + 1}</span><b className="flex-1">{p.nome}</b><span className="text-sm text-muted">{p.unidade?.toLowerCase() === "kg" ? `${p.quantidade.toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg` : `${p.quantidade} vendidos`}</span><span className="w-24 text-right font-semibold">{formatBRL(p.total)}</span></li>)}</ol>}
+        </Card>
+      </>}
     </div>
   );
 }
