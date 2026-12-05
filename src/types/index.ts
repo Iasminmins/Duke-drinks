@@ -157,6 +157,11 @@ export interface Comanda {
   enderecoEntrega?: string;
   statusEntrega?: "recebido" | "preparando" | "pronto" | "saiu" | "entregue";
   formaPagamentoDelivery?: "dinheiro" | "pix" | "debito" | "credito";
+  observacaoFechamento?: string;
+  arquivadaEm?: ISODate;
+  arquivadaPor?: ID;
+  dadosHistoricoEditadosEm?: ISODate;
+  dadosHistoricoEditadosPor?: ID;
 }
 
 export interface ItemAdicional {

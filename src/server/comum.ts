@@ -57,7 +57,10 @@ export const COMANDA_SQL = `
          c.chamando_garcom as "chamandoGarcom", c.chamado_em as "chamadoEm",
          c.cliente_nome as "clienteNome", c.cliente_celular as "clienteCelular",
          c.tipo_atendimento as "tipoAtendimento", c.endereco_entrega as "enderecoEntrega",
-           c.status_entrega as "statusEntrega", c.forma_pagamento_delivery as "formaPagamentoDelivery"
+           c.status_entrega as "statusEntrega", c.forma_pagamento_delivery as "formaPagamentoDelivery",
+           c.observacao_fechamento as "observacaoFechamento", c.arquivada_em as "arquivadaEm",
+           c.arquivada_por as "arquivadaPor", c.dados_historico_editados_em as "dadosHistoricoEditadosEm",
+           c.dados_historico_editados_por as "dadosHistoricoEditadosPor"
   from comandas c left join mesas m on m.id = c.mesa_id`;
 
 export async function getTaxaServico(c: Q): Promise<number> {

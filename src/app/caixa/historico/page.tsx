@@ -1,20 +1,24 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SkeletonLista } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ComandaDetalhe } from "@/components/caixa/comanda-detalhe";
-import { historicoComandas, type FiltroHistorico } from "@/services/comandas.service";
+import { arquivarComandaHistorico, historicoComandas, restaurarComandaHistorico, type FiltroHistorico } from "@/services/comandas.service";
 import { listarUsuarios } from "@/services/usuarios.service";
 import { getEstabelecimento } from "@/services/config.service";
 import { FORMA_LABEL, FORMAS } from "@/lib/labels";
 import { formatBRL, formatDataHora } from "@/lib/format";
 import { dataISOEmFuso, deslocarDataISO } from "@/lib/data";
+import { toast } from "sonner";
+import { mensagemErro } from "@/lib/errors";
 
 const hojeISO = () => dataISOEmFuso();
 const diasAtras = (n: number) => deslocarDataISO(hojeISO(), -n);
@@ -22,6 +26,8 @@ const diasAtras = (n: number) => deslocarDataISO(hojeISO(), -n);
 export default function HistoricoPage() {
   const [f, setF] = useState<FiltroHistorico>({ de: diasAtras(7), ate: hojeISO() });
   const [aberta, setAberta] = useState<string | null>(null);
+  const [confirmarArquivamento, setConfirmarArquivamento] = useState(false);
+  const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ["historico", f], queryFn: () => historicoComandas(f) });
   const usuariosQ = useQuery({ queryKey: ["usuarios"], queryFn: listarUsuarios });
   const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
@@ -29,10 +35,24 @@ export default function HistoricoPage() {
 
   const total = useMemo(() => (q.data ?? []).filter((c) => c.status === "fechada").reduce((s, c) => s + c.totais.pago, 0), [q.data]);
   const atual = q.data?.find((c) => c.id === aberta);
+  const arquivar = useMutation({
+    mutationFn: () => arquivarComandaHistorico(aberta!),
+    onSuccess: async () => { setAberta(null); setConfirmarArquivamento(false); await queryClient.invalidateQueries({ queryKey: ["historico"] }); toast.success("Comanda arquivada; você pode restaurá-la depois"); },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
+  const restaurar = useMutation({
+    mutationFn: () => restaurarComandaHistorico(aberta!),
+    onSuccess: async () => { setAberta(null); await queryClient.invalidateQueries({ queryKey: ["historico"] }); toast.success("Comanda restaurada ao histórico"); },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
 
   return (
     <div className="space-y-5">
-      <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <label className="text-xs text-muted sm:col-span-2 lg:col-span-2">
+          Buscar comanda ou cliente
+          <Input value={f.busca ?? ""} onChange={(e) => setF({ ...f, busca: e.target.value })} placeholder="Número, cliente ou observação" className="mt-1" />
+        </label>
         <label className="text-xs text-muted">
           De
           <Input type="date" value={f.de ?? ""} onChange={(e) => setF({ ...f, de: e.target.value })} className="mt-1" />
@@ -57,6 +77,13 @@ export default function HistoricoPage() {
             ))}
           </Select>
         </label>
+        <label className="text-xs text-muted">
+          Registros
+          <Select value={f.arquivadas ? "arquivadas" : "ativas"} onChange={(e) => setF({ ...f, arquivadas: e.target.value === "arquivadas" })} className="mt-1">
+            <option value="ativas">No histórico</option>
+            <option value="arquivadas">Arquivadas</option>
+          </Select>
+        </label>
         <div className="flex flex-col justify-end rounded-lg bg-bg-soft px-3 py-2">
           <span className="text-xs text-subtle">{q.data?.length ?? 0} comanda(s)</span>
           <span className="font-display text-2xl text-gold">{formatBRL(total)}</span>
@@ -79,6 +106,7 @@ export default function HistoricoPage() {
                   <th className="px-4 py-3 font-medium">Fechamento</th>
                   <th className="px-4 py-3 font-medium">Pagamentos</th>
                   <th className="px-4 py-3 font-medium">Operador</th>
+                  <th className="px-4 py-3 font-medium">Atendimento</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 text-right font-medium">Total</th>
                 </tr>
@@ -93,6 +121,7 @@ export default function HistoricoPage() {
                       {[...new Set(c.pagamentos.filter((p) => !p.estornado).map((p) => FORMA_LABEL[p.forma]))].join(" + ") || "—"}
                     </td>
                     <td className="px-4 py-3 text-muted">{nome(c.fechadaPor)}</td>
+                    <td className="px-4 py-3 text-muted">{c.tipoAtendimento === "delivery" ? "Delivery" : "Loja física"}{c.desconto > 0 && <span className="block text-xs text-gold">Desconto {formatBRL(c.desconto)}</span>}</td>
                     <td className="px-4 py-3"><StatusBadge tipo="comanda" status={c.status} /></td>
                     <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatBRL(c.totais.total)}</td>
                   </tr>
@@ -107,7 +136,8 @@ export default function HistoricoPage() {
                 <button onClick={() => setAberta(c.id)} className="flex w-full items-center gap-3 rounded-card border border-line bg-surface p-3 text-left">
                   <span className="font-display text-3xl text-gold">{c.numero}</span>
                   <span className="flex-1 text-xs text-muted">
-                    {c.fechadaEm ? formatDataHora(c.fechadaEm) : "—"} · {nome(c.fechadaPor)}
+                    <b className="block text-sm text-cream">{c.clienteNome || "Sem cliente"}</b>
+                    {c.fechadaEm ? formatDataHora(c.fechadaEm) : "—"} · {nome(c.fechadaPor)} · {c.tipoAtendimento === "delivery" ? "Delivery" : "Loja física"}
                   </span>
                   <span className="font-semibold tabular-nums">{formatBRL(c.totais.total)}</span>
                 </button>
@@ -117,13 +147,28 @@ export default function HistoricoPage() {
         </>
       )}
 
-      <Dialog open={!!atual} onClose={() => setAberta(null)} titulo={`Comanda ${atual?.numero ?? ""}`} largura="xl" esconderTitulo>
+      <Dialog open={!!atual} onClose={() => setAberta(null)} titulo={`Comanda ${atual?.numero ?? ""}`} largura="xl" esconderTitulo rodape={atual && <div className="flex justify-end gap-2">
+        {atual.arquivadaEm
+          ? <Button variant="secondary" loading={restaurar.isPending} onClick={() => restaurar.mutate()}>Restaurar ao histórico</Button>
+          : <Button variant="danger" onClick={() => setConfirmarArquivamento(true)}>Arquivar comanda</Button>}
+        <Button variant="secondary" onClick={() => setAberta(null)}>Fechar</Button>
+      </div>}>
         {atual && (
           <div className="-mx-5 -mb-5">
-            <ComandaDetalhe comanda={atual} taxaPercent={estQ.data?.taxaServicoPadrao ?? 10} caixaAberto={false} somenteLeitura />
+            <ComandaDetalhe comanda={atual} taxaPercent={estQ.data?.taxaServicoPadrao ?? 10} caixaAberto={false} somenteLeitura edicaoHistorico />
           </div>
         )}
       </Dialog>
+      <ConfirmDialog
+        open={confirmarArquivamento}
+        onClose={() => setConfirmarArquivamento(false)}
+        onConfirm={() => arquivar.mutate()}
+        loading={arquivar.isPending}
+        perigo
+        titulo={`Arquivar comanda ${atual?.numero ?? ""}?`}
+        descricao="Ela sai do histórico normal, mas fica guardada e pode ser restaurada na opção Arquivadas."
+        confirmar="Arquivar comanda"
+      />
     </div>
   );
 }

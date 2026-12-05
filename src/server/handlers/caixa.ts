@@ -57,7 +57,14 @@ export async function registrarPagamento(
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) throw new ServiceError("Atualize a tela do caixa para registrar o pagamento com segurança.");
   const valorSolicitado = round2(Number(dados.valor));
   const valorRecebidoSolicitado = dados.forma === "dinheiro" ? round2(Number(dados.valorRecebido ?? valorSolicitado)) : null;
-  const requestHash = hashOperacao({ comandaId: dados.comandaId, forma: dados.forma, valor: valorSolicitado, valorRecebido: valorRecebidoSolicitado });
+  const descontoSolicitado = dados.desconto === undefined ? undefined : round2(Number(dados.desconto));
+  const observacaoFechamento = dados.observacaoFechamento === undefined ? undefined : String(dados.observacaoFechamento).trim();
+  if (descontoSolicitado !== undefined && (!Number.isFinite(descontoSolicitado) || descontoSolicitado < 0)) throw new ServiceError("Desconto inválido");
+  if (observacaoFechamento !== undefined && observacaoFechamento.length > 500) throw new ServiceError("A observação deve ter no máximo 500 caracteres");
+  const conteudoOperacao: Record<string, unknown> = { comandaId: dados.comandaId, forma: dados.forma, valor: valorSolicitado, valorRecebido: valorRecebidoSolicitado };
+  if (descontoSolicitado !== undefined) conteudoOperacao.desconto = descontoSolicitado;
+  if (observacaoFechamento !== undefined) conteudoOperacao.observacaoFechamento = observacaoFechamento;
+  const requestHash = hashOperacao(conteudoOperacao);
   return tx(async (c) => {
     const anterior = await pagamentoPorChave(c, requestKey, requestHash);
     if (anterior) return anterior;
@@ -79,10 +86,15 @@ export async function registrarPagamento(
     if (repetidoComanda) return repetidoComanda;
     if (cm.status === "fechada" || cm.status === "cancelada") throw new ServiceError("Comanda já está fechada", "PROIBIDO");
 
+    if (descontoSolicitado !== undefined) cm.desconto = descontoSolicitado;
     const { totais } = (await detalhar(c, [cm]))[0];
+    if (descontoSolicitado !== undefined && descontoSolicitado > totais.subtotal + totais.taxaServico) throw new ServiceError("O desconto não pode ser maior que o total da comanda");
+    if (totais.pago > totais.total + 0.001) throw new ServiceError("O desconto deixaria o total menor que o valor já pago");
     const valor = round2(Number(dados.valor));
     if (!(valor > 0)) throw new ServiceError("Informe um valor maior que zero");
     if (valor > totais.restante + 0.001) throw new ServiceError("Valor maior que o restante da comanda");
+
+    if (descontoSolicitado !== undefined) await c.query(`update comandas set desconto=$2 where id=$1`, [cm.id, descontoSolicitado]);
 
     let recebido: number | null = null;
     let troco: number | null = null;
@@ -101,8 +113,9 @@ export async function registrarPagamento(
     const fechou = round2(totais.pago + valor) >= totais.total;
     if (fechou) {
       await c.query(
-        `update comandas set status = 'fechada', fechada_em = now(), fechada_por = $2, chamando_garcom = false where id = $1`,
-        [cm.id, sessao.uid],
+        `update comandas set status='fechada', fechada_em=now(), fechada_por=$2, chamando_garcom=false,
+           observacao_fechamento=coalesce($3, observacao_fechamento) where id=$1`,
+        [cm.id, sessao.uid, observacaoFechamento ?? null],
       );
     }
     return { pagamento, comandaFechada: fechou };

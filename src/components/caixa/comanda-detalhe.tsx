@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Ban, Banknote, Pencil, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Field, Input, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { MoneyInput } from "@/components/ui/money-input";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -14,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PagamentoDialog } from "./pagamento-dialog";
 import { EstornoDialog } from "./estorno-dialog";
-import { ajustarComanda, cancelarComanda, reabrirComanda } from "@/services/comandas.service";
+import { ajustarComanda, cancelarComanda, editarDadosHistoricoComanda, reabrirComanda } from "@/services/comandas.service";
 import { cancelarItem, editarQuantidadeItem } from "@/services/pedidos.service";
 import { useSession } from "@/stores/session";
 import { FORMA_LABEL } from "@/lib/labels";
@@ -29,11 +30,13 @@ export function ComandaDetalhe({
   taxaPercent,
   caixaAberto,
   somenteLeitura,
+  edicaoHistorico,
 }: {
   comanda: ComandaDetalhada;
   taxaPercent: number;
   caixaAberto: boolean;
   somenteLeitura?: boolean;
+  edicaoHistorico?: boolean;
 }) {
   const usuario = useSession((s) => s.usuario)!;
   const router = useRouter();
@@ -43,10 +46,16 @@ export function ComandaDetalhe({
   const [cancelar, setCancelar] = useState(false);
   const [itemParaCancelar, setItemParaCancelar] = useState<{ pedidoId: string; itemId: string; nome: string } | null>(null);
   const [desconto, setDesconto] = useState(comanda.desconto);
+  const [clienteNome, setClienteNome] = useState(comanda.clienteNome ?? "");
+  const [clienteCelular, setClienteCelular] = useState(comanda.clienteCelular ?? "");
+  const [observacaoFechamento, setObservacaoFechamento] = useState(comanda.observacaoFechamento ?? "");
   const [edicoes, setEdicoes] = useState<Record<string, number>>({});
   useEffect(() => {
     setDesconto(comanda.desconto);
-  }, [comanda.id, comanda.desconto]);
+    setClienteNome(comanda.clienteNome ?? "");
+    setClienteCelular(comanda.clienteCelular ?? "");
+    setObservacaoFechamento(comanda.observacaoFechamento ?? "");
+  }, [comanda.id, comanda.desconto, comanda.clienteNome, comanda.clienteCelular, comanda.observacaoFechamento]);
 
   const fechada = comanda.status === "fechada" || comanda.status === "cancelada";
   const editavel = !fechada && !somenteLeitura;
@@ -99,6 +108,15 @@ export function ComandaDetalhe({
     onError: (e) => toast.error(mensagemErro(e)),
   });
   const itens = comanda.pedidos.flatMap((p) => p.itens.map((i) => ({ ...i, pedidoId: p.id })));
+  const historicoAlterado = clienteNome !== (comanda.clienteNome ?? "") || clienteCelular !== (comanda.clienteCelular ?? "") || observacaoFechamento !== (comanda.observacaoFechamento ?? "");
+  const salvarDadosHistorico = useMutation({
+    mutationFn: () => editarDadosHistoricoComanda(comanda.id, clienteNome, clienteCelular, observacaoFechamento),
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ["historico"] }), qc.invalidateQueries({ queryKey: ["comandas-caixa"] })]);
+      toast.success("Dados do histórico atualizados");
+    },
+    onError: (e) => toast.error(mensagemErro(e)),
+  });
 
   return (
     <div className="flex h-full flex-col">
@@ -180,6 +198,21 @@ export function ComandaDetalhe({
           </tbody>
         </table>
         {itens.length === 0 && <p className="py-6 text-center text-sm text-subtle">Nenhum item lançado.</p>}
+
+        {edicaoHistorico && fechada && <section className="mt-6 space-y-3 rounded-card border border-line bg-bg-soft p-4">
+          <div>
+            <h3 className="text-sm font-semibold">Cliente e observações</h3>
+            <p className="text-xs text-subtle">Itens, pagamentos e desconto ficam preservados após o fechamento.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Nome do cliente" htmlFor="hist-cliente"><Input id="hist-cliente" maxLength={100} value={clienteNome} onChange={(e) => setClienteNome(e.target.value)} /></Field>
+            <Field label="Celular" htmlFor="hist-celular"><Input id="hist-celular" inputMode="tel" maxLength={18} value={clienteCelular} onChange={(e) => setClienteCelular(e.target.value)} /></Field>
+          </div>
+          <Field label="Observação do fechamento" htmlFor="hist-observacao">
+            <Textarea id="hist-observacao" rows={3} maxLength={500} value={observacaoFechamento} onChange={(e) => setObservacaoFechamento(e.target.value)} placeholder="Observações sobre o fechamento desta comanda" />
+          </Field>
+          <div className="flex justify-end"><Button variant="secondary" disabled={!historicoAlterado || salvarDadosHistorico.isPending} loading={salvarDadosHistorico.isPending} onClick={() => salvarDadosHistorico.mutate()}><Save className="h-4 w-4" />Salvar dados</Button></div>
+        </section>}
 
         {/* ajustes + totais */}
         <div className="mt-6 grid gap-4 xl:grid-cols-2">

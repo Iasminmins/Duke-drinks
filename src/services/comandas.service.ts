@@ -17,10 +17,24 @@ export interface FiltroHistorico {
   ate?: string;
   forma?: string;
   operadorId?: string;
+  arquivadas?: boolean;
+  busca?: string;
 }
 
 export function historicoComandas(f: FiltroHistorico): Promise<ComandaDetalhada[]> {
   return rpc("historicoComandas", f);
+}
+
+export function editarDadosHistoricoComanda(id: string, nome: string, celular: string, observacao: string): Promise<void> {
+  return rpc("editarDadosHistoricoComanda", id, nome, celular, observacao);
+}
+
+export function arquivarComandaHistorico(id: string): Promise<void> {
+  return rpc("arquivarComandaHistorico", id);
+}
+
+export function restaurarComandaHistorico(id: string): Promise<void> {
+  return rpc("restaurarComandaHistorico", id);
 }
 
 /** valida o código que o garçom passou ao cliente */

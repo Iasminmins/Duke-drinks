@@ -118,8 +118,14 @@ create table comandas (
 );
 alter table comandas add column if not exists forma_pagamento_delivery text
   check (forma_pagamento_delivery is null or forma_pagamento_delivery in ('dinheiro','pix','debito','credito'));
+alter table comandas add column if not exists observacao_fechamento text not null default '';
+alter table comandas add column if not exists arquivada_em timestamptz;
+alter table comandas add column if not exists arquivada_por text references usuarios(id);
+alter table comandas add column if not exists dados_historico_editados_em timestamptz;
+alter table comandas add column if not exists dados_historico_editados_por text references usuarios(id);
 create index comandas_mesa_idx on comandas (mesa_id);
 create index comandas_status_idx on comandas (status);
+create index comandas_arquivadas_historico_idx on comandas (arquivada_em, fechada_em desc) where status in ('fechada','cancelada');
 create unique index comandas_token_uq on comandas (token);
 create unique index comandas_numero_ativo_uq on comandas (numero)
   where status in ('aberta','aguardando_pagamento');

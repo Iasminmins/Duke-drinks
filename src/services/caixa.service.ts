@@ -21,6 +21,8 @@ export interface NovoPagamento {
   valor: number;
   valorRecebido?: number;
   requestKey: string;
+  desconto?: number;
+  observacaoFechamento?: string;
   /** ignorado: o servidor usa o usuário da sessão */
   usuarioId?: string;
 }

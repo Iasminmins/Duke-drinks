@@ -58,19 +58,67 @@ export async function listarComandas(ctx: Ctx, status: StatusComanda[]): Promise
 export async function historicoComandas(ctx: Ctx, f: FiltroHistorico): Promise<ComandaDetalhada[]> {
   exigir(ctx, "caixa");
   const data = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const busca = String(f?.busca ?? "").trim().slice(0, 80) || null;
   const cms = await query<Comanda>(
     `${COMANDA_SQL}
      where c.status in ('fechada','cancelada')
+       and (($5::boolean and c.arquivada_em is not null) or (not $5::boolean and c.arquivada_em is null))
        and ($1::date is null or (coalesce(c.fechada_em, c.aberta_em) at time zone '${TZ}')::date >= $1::date)
        and ($2::date is null or (coalesce(c.fechada_em, c.aberta_em) at time zone '${TZ}')::date <= $2::date)
        and ($3::text is null or exists (select 1 from pagamentos p where p.comanda_id = c.id and p.forma = $3 and not p.estornado))
        and ($4::text is null or c.fechada_por = $4)
+       and ($6::text is null or c.numero::text ilike '%' || $6 || '%' or coalesce(c.cliente_nome, '') ilike '%' || $6 || '%' or c.observacao_fechamento ilike '%' || $6 || '%')
      order by c.fechada_em desc nulls last
      limit 500`,
-    [data(f?.de), data(f?.ate), f?.forma || null, f?.operadorId || null],
+    [data(f?.de), data(f?.ate), f?.forma || null, f?.operadorId || null, f?.arquivadas === true, busca],
   );
   const det = await detalhar(pool(), cms);
   return det.sort((a, b) => (b.fechadaEm ?? "").localeCompare(a.fechadaEm ?? ""));
+}
+
+/** Edita somente a identificação e a observação de um registro já encerrado. */
+export async function editarDadosHistoricoComanda(ctx: Ctx, comandaId: string, nome: string, celular: string, observacao: string): Promise<void> {
+  const sessao = exigir(ctx, "caixa");
+  const n = String(nome ?? "").trim();
+  if (n && n.length < 2) throw new ServiceError("O nome deve ter ao menos 2 caracteres");
+  if (n.length > 100) throw new ServiceError("O nome deve ter no máximo 100 caracteres");
+  const bruto = String(celular ?? "").trim();
+  const cel = bruto ? normalizarCelular(bruto) : null;
+  if (bruto && !cel) throw new ServiceError("Celular inválido. Use DDD + número");
+  const obs = String(observacao ?? "").trim();
+  if (obs.length > 500) throw new ServiceError("A observação deve ter no máximo 500 caracteres");
+  const r = await um(
+    `update comandas set cliente_nome=$2, cliente_celular=$3, observacao_fechamento=$4,
+       dados_historico_editados_em=now(), dados_historico_editados_por=$5
+     where id=$1 and status in ('fechada','cancelada') returning id`,
+    [comandaId, n || null, cel, obs, sessao.uid],
+  );
+  if (!r) throw new ServiceError("Só é possível editar comandas encerradas", "CONFLITO");
+}
+
+async function arquivarOuRestaurarHistorico(ctx: Ctx, comandaId: string, restaurar: boolean): Promise<void> {
+  const sessao = exigir(ctx, "caixa");
+  await tx(async (c) => {
+    const cm = await um<{ status: string; arquivadaEm: string | null }>(
+      `select status, arquivada_em as "arquivadaEm" from comandas where id=$1 for update`, [comandaId], c,
+    );
+    if (!cm) throw new ServiceError("Comanda não encontrada", "NAO_ENCONTRADO");
+    if (!["fechada", "cancelada"].includes(cm.status)) throw new ServiceError("Só é possível arquivar comandas encerradas", "CONFLITO");
+    if (restaurar && !cm.arquivadaEm) throw new ServiceError("Esta comanda não está arquivada", "CONFLITO");
+    if (!restaurar && cm.arquivadaEm) throw new ServiceError("Esta comanda já está arquivada", "CONFLITO");
+    await c.query(restaurar
+      ? `update comandas set arquivada_em=null, arquivada_por=null where id=$1`
+      : `update comandas set arquivada_em=now(), arquivada_por=$2 where id=$1`,
+    restaurar ? [comandaId] : [comandaId, sessao.uid]);
+  });
+}
+
+export function arquivarComandaHistorico(ctx: Ctx, comandaId: string): Promise<void> {
+  return arquivarOuRestaurarHistorico(ctx, comandaId, false);
+}
+
+export function restaurarComandaHistorico(ctx: Ctx, comandaId: string): Promise<void> {
+  return arquivarOuRestaurarHistorico(ctx, comandaId, true);
 }
 
 export async function chamarGarcom(ctx: Ctx, comandaId: string, codigo?: string): Promise<void> {

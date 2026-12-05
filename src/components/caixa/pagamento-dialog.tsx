@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Banknote, CreditCard, QrCode, Wallet, WalletCards, type LucideIcon } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/input";
+import { Field, Textarea } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { registrarPagamento } from "@/services/caixa.service";
 import { useSession } from "@/stores/session";
@@ -27,13 +27,16 @@ const ICONE: Record<FormaPagamento, LucideIcon> = {
 export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { comanda: ComandaDetalhada; open: boolean; onClose: () => void; onComandaFechada?: () => void }) {
   const usuario = useSession((s) => s.usuario)!;
   const qc = useQueryClient();
-  const restante = comanda.totais.restante;
+  const [desconto, setDesconto] = useState(comanda.desconto);
+  const [observacaoFechamento, setObservacaoFechamento] = useState(comanda.observacaoFechamento ?? "");
   const [forma, setForma] = useState<FormaPagamento>(comanda.formaPagamentoDelivery ?? "pix");
+  const restante = round2(Math.max(comanda.totais.subtotal + comanda.totais.taxaServico - desconto - comanda.totais.pago, 0));
+  const totalComDesconto = round2(comanda.totais.subtotal + comanda.totais.taxaServico - desconto);
   const [valor, setValor] = useState(restante);
   const [recebido, setRecebido] = useState(restante);
   const [pessoas, setPessoas] = useState(2);
   const requestKey = useRef<string | null>(null);
-  const dadosTentativa = useRef<{ comandaId: string; forma: FormaPagamento; valor: number; valorRecebido?: number; requestKey: string } | null>(null);
+  const dadosTentativa = useRef<{ comandaId: string; forma: FormaPagamento; valor: number; valorRecebido?: number; requestKey: string; desconto?: number; observacaoFechamento?: string } | null>(null);
   const [tentativaRecuperada, setTentativaRecuperada] = useState(false);
 
   useEffect(() => {
@@ -47,6 +50,8 @@ export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { 
           setValor(dados.valor);
           setRecebido(dados.valorRecebido ?? dados.valor);
           setForma(dados.forma);
+          setDesconto(dados.desconto ?? comanda.desconto);
+          setObservacaoFechamento(dados.observacaoFechamento ?? comanda.observacaoFechamento ?? "");
           setTentativaRecuperada(true);
           return;
         }
@@ -57,18 +62,29 @@ export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { 
       setValor(restante);
       setRecebido(restante);
       setForma(comanda.formaPagamentoDelivery ?? "pix");
+      setDesconto(comanda.desconto);
+      setObservacaoFechamento(comanda.observacaoFechamento ?? "");
     }
-  }, [open, restante, comanda.id, comanda.formaPagamentoDelivery]);
+  }, [open, restante, comanda.id, comanda.formaPagamentoDelivery, comanda.desconto, comanda.observacaoFechamento]);
 
   const troco = forma === "dinheiro" ? round2(Math.max(recebido - valor, 0)) : 0;
-  const erroValor = tentativaRecuperada ? undefined : valor <= 0 ? "Informe o valor" : valor > restante + 0.001 ? `Máximo ${formatBRL(restante)}` : undefined;
+  const descontoMaximo = round2(comanda.totais.subtotal + comanda.totais.taxaServico - comanda.totais.pago - 0.01);
+  const erroDesconto = desconto > descontoMaximo ? `O desconto máximo é ${formatBRL(Math.max(descontoMaximo, 0))}` : undefined;
+  const erroValor = tentativaRecuperada ? undefined : erroDesconto ? erroDesconto : restante <= 0 ? "O total precisa ser maior que zero" : valor <= 0 ? "Informe o valor" : valor > restante + 0.001 ? `Máximo ${formatBRL(restante)}` : undefined;
   const erroRecebido = tentativaRecuperada || forma !== "dinheiro" || recebido >= valor ? undefined : "Recebido menor que o valor";
+
+  function mudarDesconto(novo: number) {
+    setDesconto(novo);
+    const novoRestante = round2(Math.max(comanda.totais.subtotal + comanda.totais.taxaServico - novo - comanda.totais.pago, 0));
+    setValor(novoRestante);
+    setRecebido(novoRestante);
+  }
 
   const m = useMutation({
     mutationFn: () => {
       if (!dadosTentativa.current) {
         requestKey.current ??= crypto.randomUUID();
-        dadosTentativa.current = { comandaId: comanda.id, forma, valor, valorRecebido: forma === "dinheiro" ? recebido : undefined, requestKey: requestKey.current };
+        dadosTentativa.current = { comandaId: comanda.id, forma, valor, valorRecebido: forma === "dinheiro" ? recebido : undefined, requestKey: requestKey.current, desconto, observacaoFechamento };
         try { localStorage.setItem(`comandou:tentativa-pagamento:${window.location.hostname}:${comanda.id}`, JSON.stringify(dadosTentativa.current)); } catch { /* chave mantida em memória */ }
       }
       const d = dadosTentativa.current;
@@ -146,6 +162,8 @@ export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { 
         setValor(restante);
         setRecebido(restante);
         setForma(comanda.formaPagamentoDelivery ?? "pix");
+        setDesconto(comanda.desconto);
+        setObservacaoFechamento(comanda.observacaoFechamento ?? "");
         m.reset();
       }}>Conferi o histórico · limpar tentativa pendente</button>}
 
@@ -158,6 +176,15 @@ export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { 
             <MoneyInput id="pg-recebido" value={recebido} onChange={setRecebido} aria-invalid={!!erroRecebido} disabled={tentativaBloqueada} />
           </Field>
         )}
+      </div>
+
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <Field label="Desconto para fechar" htmlFor="pg-desconto" erro={erroDesconto} dica="Aplicado antes de registrar este pagamento.">
+          <MoneyInput id="pg-desconto" value={desconto} onChange={mudarDesconto} aria-invalid={!!erroDesconto} disabled={tentativaBloqueada} />
+        </Field>
+        <Field label="Observação do fechamento" htmlFor="pg-observacao" dica="Salva quando a comanda for quitada.">
+          <Textarea id="pg-observacao" rows={2} maxLength={500} value={observacaoFechamento} onChange={(e) => setObservacaoFechamento(e.target.value)} disabled={tentativaBloqueada} placeholder="Ex.: desconto autorizado pelo gerente" />
+        </Field>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -173,9 +200,9 @@ export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { 
         <button
           disabled={tentativaBloqueada}
           className="rounded-full border border-gold/50 px-3 py-1.5 text-gold hover:bg-gold-soft disabled:opacity-50"
-          onClick={() => setValor(Math.min(restante, round2(comanda.totais.total / pessoas)))}
+          onClick={() => setValor(Math.min(restante, round2(totalComDesconto / pessoas)))}
         >
-          {formatBRL(comanda.totais.total / pessoas)} por pessoa
+          {formatBRL(totalComDesconto / pessoas)} por pessoa
         </button>
       </div>
 
