@@ -408,7 +408,7 @@ function ProdutoForm({
         <Field label="Descrição" htmlFor="p-desc" erro={erros.descricao} dica={`${f.descricao.length}/160`}>
           <Textarea id="p-desc" value={f.descricao} maxLength={160} onChange={(e) => set("descricao", e.target.value)} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={f.unidade?.toLowerCase() === "kg" ? "Preço Loja física por kg" : "Preço Loja física por unidade"} htmlFor="p-preco" erro={erros.preco}>
             <MoneyInput id="p-preco" value={f.preco} onChange={(v) => set("preco", v)} aria-invalid={!!erros.preco} />
           </Field>
