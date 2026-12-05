@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, BellOff, CheckCheck, Copy, MessageCircle, Pencil, Phone, Plus, Printer, QrCode, Receipt, RotateCcw, Save, Trash2, User } from "lucide-react";
+import { ArrowLeft, BellOff, CheckCheck, Copy, MessageCircle, MoreVertical, Pencil, Phone, Plus, Printer, QrCode, Receipt, RotateCcw, Save, Trash2, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -16,10 +16,11 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { ClienteDialog } from "@/components/garcom/cliente-dialog";
 import { PagamentoDialog } from "@/components/caixa/pagamento-dialog";
+import { MoneyInput } from "@/components/ui/money-input";
 import { ComandaQR, useUrlComanda } from "@/components/comanda-qr";
 import { listarComandasAtivas } from "@/services/mesas.service";
 import { getEstabelecimento } from "@/services/config.service";
-import { ajustarComanda, atenderChamado, atualizarCliente, cancelarComanda, getComanda, pedirConta, reabrirComanda } from "@/services/comandas.service";
+import { ajustarComanda, atenderChamado, atualizarCliente, cancelarComanda, dividirItemComanda, getComanda, pedirConta, reabrirComanda, removerDivisaoItemComanda } from "@/services/comandas.service";
 import { cancelarItem, editarQuantidadeItem, marcarEntregue } from "@/services/pedidos.service";
 import { caixaEstaAberto } from "@/services/caixa.service";
 import { useSession } from "@/stores/session";
@@ -46,6 +47,10 @@ export default function ComandaDetalhe() {
   const [itemParaCancelar, setItemParaCancelar] = useState<{ p: string; i: string; nome: string; status: string } | null>(null);
   const [quantidades, setQuantidades] = useState<Record<string, number>>({});
   const [cancelandoComanda, setCancelandoComanda] = useState(false);
+  const [dividir, setDividir] = useState<{ pedidoId: string; itemId: string; nome: string; valor: number } | null>(null);
+  const [participantesRateio, setParticipantesRateio] = useState<string[]>([]);
+  const [rateioPersonalizado, setRateioPersonalizado] = useState(false);
+  const [valoresRateio, setValoresRateio] = useState<Record<string, number>>({});
 
   const erro = (e: unknown) => toast.error(mensagemErro(e));
   const editar = useMutation({
@@ -110,6 +115,31 @@ export default function ComandaDetalhe() {
     },
     onError: erro,
   });
+  const ratearItem = useMutation({
+    mutationFn: () => dividirItemComanda(dividir!.pedidoId, dividir!.itemId, participantesRateio, rateioPersonalizado
+      ? participantesRateio.map((id) => ({ comandaId: id, valor: valoresRateio[id] ?? 0 }))
+      : undefined),
+    onSuccess: async () => {
+      setDividir(null);
+      await Promise.all(participantesRateio.flatMap((id) => [
+        queryClient.invalidateQueries({ queryKey: ["comanda", id] }),
+      ]).concat([
+        queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-atendimento"] }),
+      ]));
+      toast.success("Item dividido entre as comandas");
+    },
+    onError: erro,
+  });
+  const desfazerRateio = useMutation({
+    mutationFn: removerDivisaoItemComanda,
+    onSuccess: async () => {
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["comanda", comandaId] }), queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] }), queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] })]);
+      toast.success("Divisão desfeita");
+    },
+    onError: erro,
+  });
 
   if (ativasQ.isLoading) return <SkeletonLista />;
   if (!cmd) {
@@ -157,6 +187,10 @@ export default function ComandaDetalhe() {
   }
 
   const podeAbrirCaixa = usuario.papel === "admin" || usuario.papel === "caixa";
+  const comandasDaMesa = (ativasQ.data ?? []).filter((cm) => cm.mesaId === cmd.mesaId && cm.status === "aberta");
+  const centavosItem = dividir ? Math.round(dividir.valor * 100) : 0;
+  const valoresIguais = participantesRateio.map((_, index) => (centavosItem ? (Math.floor(centavosItem / participantesRateio.length) + (index < centavosItem % participantesRateio.length ? 1 : 0)) / 100 : 0));
+  const somaRateio = participantesRateio.reduce((total, id, index) => total + Math.round((rateioPersonalizado ? valoresRateio[id] ?? 0 : valoresIguais[index] ?? 0) * 100), 0);
 
   return (
     <div className="space-y-4">
@@ -275,7 +309,7 @@ export default function ComandaDetalhe() {
         {c?.pedidos.map((p) => (
           <div key={p.id} className="border-b border-line last:border-0">
             <p className="flex items-center gap-2 bg-bg-soft px-4 py-1.5 text-xs text-subtle">
-              Pedido #{p.numero} · {formatHora(p.criadoEm)} · {p.origem === "cliente" ? "pelo QR" : p.origem === "delivery" ? "Delivery" : "pelo garçom"}
+              {p.divisaoDeComandaOrigemNumero ? `Divisão da comanda ${p.divisaoDeComandaOrigemNumero}` : `Pedido #${p.numero} · ${formatHora(p.criadoEm)} · ${p.origem === "cliente" ? "pelo QR" : p.origem === "delivery" ? "Delivery" : "pelo garçom"}`}
             </p>
             <ul className="divide-y divide-line">
               {p.itens.map((i) => (
@@ -288,8 +322,9 @@ export default function ComandaDetalhe() {
                     </div>
                     {i.adicionais.length > 0 && <p className="text-xs text-muted">+ {i.adicionais.map((a) => a.nome).join(", ")}</p>}
                     {i.observacao && <p className="text-xs text-gold">“{i.observacao}”</p>}
+                    {i.divisao && <p className="mt-1 text-xs font-medium text-gold">Parte {i.divisao.parte} de {i.divisao.partes} · divisão da comanda {i.divisao.comandaOrigemNumero}</p>}
                     <div className="mt-1.5"><StatusBadge tipo="pedido" status={i.status} /></div>
-                    {cmd.status === "aberta" && i.status !== "cancelado" && <div className="mt-2 flex items-center gap-2">
+                    {cmd.status === "aberta" && i.status !== "cancelado" && !i.divisao && <div className="mt-2 flex items-center gap-2">
                       <input aria-label={`Editar quantidade de ${i.nome}`} type="number" min={i.unidade?.toLowerCase() === "kg" ? 0.001 : 1} max="50" step={i.unidade?.toLowerCase() === "kg" ? 0.001 : 1}
                         value={quantidades[i.id] ?? i.quantidade} onChange={(e) => setQuantidades((atual) => ({ ...atual, [i.id]: Number(e.target.value) }))}
                         className="h-9 w-24 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums" />
@@ -297,7 +332,10 @@ export default function ComandaDetalhe() {
                         onClick={() => editarQuantidade.mutate({ pedidoId: p.id, itemId: i.id, quantidade: quantidades[i.id] })}><Save className="h-4 w-4" /> Salvar</Button>
                     </div>}
                   </div>
+                  {cmd.status === "aberta" && i.status !== "cancelado" && i.divisao?.origem && <button aria-label="Desfazer divisão do item" className="grid h-9 shrink-0 place-items-center rounded-md border border-line px-2 text-xs text-muted hover:text-cream" disabled={desfazerRateio.isPending} onClick={() => desfazerRateio.mutate(i.id)}><RotateCcw className="h-4 w-4" /></button>}
+                  {cmd.status === "aberta" && i.status !== "cancelado" && !i.divisao && cmd.mesaId && <button aria-label={`Dividir ${i.nome}`} title="Mais opções · dividir item" className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-muted hover:text-cream" onClick={() => { setDividir({ pedidoId: p.id, itemId: i.id, nome: i.nome, valor: totalItem(i) }); setParticipantesRateio([cmd.id]); setRateioPersonalizado(false); setValoresRateio({}); }}><MoreVertical className="h-4 w-4" /> Dividir item</button>}
                   {(i.status === "recebido" || i.status === "preparando" || i.status === "pronto") && (
+                    !i.divisao &&
                     <button
                       aria-label={`Cancelar ${i.nome}`}
                       onClick={() => setItemParaCancelar({ p: p.id, i: i.id, nome: `${i.quantidade}× ${i.nome}`, status: i.status })}
@@ -345,6 +383,41 @@ export default function ComandaDetalhe() {
           </div>
           <p className="font-display text-5xl leading-none text-gold">{cmd.numero}</p>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={!!dividir}
+        onClose={() => setDividir(null)}
+        titulo="Dividir item entre comandas"
+        descricao="Escolha as comandas abertas desta mesa. A comanda atual já participa da divisão."
+        largura="lg"
+        rodape={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button variant="secondary" onClick={() => setDividir(null)} disabled={ratearItem.isPending}>Voltar</Button><Button loading={ratearItem.isPending} disabled={participantesRateio.length < 2 || (rateioPersonalizado && somaRateio !== centavosItem)} onClick={() => ratearItem.mutate()}>Confirmar divisão</Button></div>}
+      >
+        {dividir && <div className="space-y-4">
+          <div className="flex items-center justify-between rounded-lg bg-surface p-3 text-sm"><span>{dividir.nome}</span><b>{formatBRL(dividir.valor)}</b></div>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-semibold">Comandas participantes</legend>
+            {comandasDaMesa.map((cm) => {
+              const marcada = participantesRateio.includes(cm.id);
+              return <label key={cm.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-line p-3">
+                <input type="checkbox" checked={marcada} disabled={cm.id === cmd.id || ratearItem.isPending} onChange={(e) => {
+                  const novas = e.target.checked ? [...participantesRateio, cm.id] : participantesRateio.filter((id) => id !== cm.id);
+                  const ordenadas = [cmd.id, ...novas.filter((id) => id !== cmd.id)];
+                  setParticipantesRateio(ordenadas);
+                  setValoresRateio((atual) => Object.fromEntries(ordenadas.map((id) => [id, atual[id] ?? dividir.valor / ordenadas.length])));
+                }} className="h-4 w-4 accent-gold" />
+                <span className="flex-1">Comanda {cm.numero}{cm.clienteNome ? ` · ${cm.clienteNome}` : ""}{cm.id === cmd.id ? " · item lançado aqui" : ""}</span>
+                <b>{formatBRL(rateioPersonalizado ? valoresRateio[cm.id] ?? 0 : valoresIguais[participantesRateio.indexOf(cm.id)] ?? 0)}</b>
+              </label>;
+            })}
+          </fieldset>
+          {participantesRateio.length >= 2 && <div className="space-y-3 rounded-lg border border-line p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">Valores por comanda</p><p className="text-xs text-muted">A divisão igual ajusta os centavos automaticamente.</p></div><div className="flex gap-1 rounded-lg bg-surface p-1"><button type="button" className={`rounded-md px-3 py-1.5 text-xs ${!rateioPersonalizado ? "bg-gold text-bg" : "text-muted"}`} onClick={() => setRateioPersonalizado(false)}>Dividir igualmente</button><button type="button" className={`rounded-md px-3 py-1.5 text-xs ${rateioPersonalizado ? "bg-gold text-bg" : "text-muted"}`} onClick={() => setRateioPersonalizado(true)}>Personalizar</button></div></div>
+            {rateioPersonalizado && participantesRateio.map((id, index) => { const cm = comandasDaMesa.find((x) => x.id === id); return <div key={id} className="flex items-center gap-3"><span className="flex-1 text-sm">Comanda {cm?.numero}</span><MoneyInput aria-label={`Valor da comanda ${cm?.numero}`} value={valoresRateio[id] ?? valoresIguais[index] ?? 0} onChange={(valor) => setValoresRateio((atual) => ({ ...atual, [id]: valor }))} className="w-36" /></div>; })}
+            <div className="flex justify-between border-t border-line pt-2 text-sm"><span>Total distribuído</span><b className={somaRateio === centavosItem ? "text-ok" : "text-danger-fg"}>{formatBRL(somaRateio / 100)} / {formatBRL(dividir.valor)}</b></div>
+          </div>}
+          {comandasDaMesa.length < 2 && <p className="text-sm text-subtle">Não há outra comanda aberta nesta mesa.</p>}
+        </div>}
       </Dialog>
 
       <ConfirmDialog

@@ -177,6 +177,24 @@ create table item_adicionais (
 );
 create index item_adicionais_item_idx on item_adicionais (item_id);
 
+-- Rateio financeiro de um item entre comandas da mesma mesa.
+-- O item original permanece único para cozinha/bar e estoque; as parcelas são virtuais.
+create table divisoes_itens (
+  id text primary key default gen_random_uuid()::text,
+  item_id text not null unique references itens_pedido(id) on delete cascade,
+  criado_por text not null references usuarios(id),
+  criado_em timestamptz not null default now()
+);
+create table divisoes_itens_participantes (
+  id text primary key default gen_random_uuid()::text,
+  divisao_id text not null references divisoes_itens(id) on delete cascade,
+  comanda_id text not null references comandas(id),
+  valor numeric(10,2) not null check (valor >= 0),
+  parte smallint not null check (parte > 0),
+  unique (divisao_id, comanda_id),
+  unique (divisao_id, parte)
+);
+
 create table pagamentos (
   id text primary key default gen_random_uuid()::text,
   comanda_id text not null references comandas(id),

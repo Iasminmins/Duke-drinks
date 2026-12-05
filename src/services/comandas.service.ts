@@ -45,6 +45,14 @@ export function fecharComandaComDescontoTotal(id: string, observacao: string): P
   return rpc("fecharComandaComDescontoTotal", id, observacao);
 }
 
+export function dividirItemComanda(pedidoId: string, itemId: string, comandaIds: string[], valores?: Array<{ comandaId: string; valor: number }>): Promise<void> {
+  return rpc("dividirItemComanda", pedidoId, itemId, comandaIds, valores);
+}
+
+export function removerDivisaoItemComanda(itemId: string): Promise<void> {
+  return rpc("removerDivisaoItemComanda", itemId);
+}
+
 /** valida o código que o garçom passou ao cliente */
 export function chamarGarcom(comandaId: string, codigo?: string): Promise<void> {
   return rpc("chamarGarcom", comandaId, codigo);

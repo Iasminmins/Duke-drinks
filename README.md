@@ -80,6 +80,8 @@ npm run dev
   `node db/migrar.mjs db/migrations/020_pagamento_na_mesa.sql`
 - `db/migrations/013_comanda_peso_estoque.sql`: aceita quantidade fracionada em comandas e registra baixa/estorno de estoque:
   `node db/migrar.mjs db/migrations/013_comanda_peso_estoque.sql`
+- `db/migrations/023_divisao_itens_comandas.sql`: permite ratear financeiramente um item entre comandas abertas da mesma mesa sem duplicar preparo ou baixa de estoque:
+  `node db/migrar.mjs db/migrations/023_divisao_itens_comandas.sql`
 
 ### Balcão, estoque e NFC-e
 

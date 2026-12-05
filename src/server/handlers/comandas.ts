@@ -1,5 +1,6 @@
 import "server-only";
 import { normalizarCelular } from "@/lib/celular";
+import { round2 } from "@/lib/utils";
 import { ServiceError } from "@/services/_base";
 import type { FiltroHistorico } from "@/services/comandas.service";
 import type { Comanda, ComandaDetalhada, StatusComanda } from "@/types";
@@ -131,6 +132,12 @@ export async function excluirComandaHistoricoPermanentemente(ctx: Ctx, comandaId
     const cm = await um<{ id: string; status: string }>(`select id, status from comandas where id=$1 for update`, [String(comandaId)], c);
     if (!cm) throw new ServiceError("Comanda não encontrada", "NAO_ENCONTRADO");
     if (!["fechada", "cancelada"].includes(cm.status)) throw new ServiceError("Só é possível excluir permanentemente comandas encerradas", "CONFLITO");
+    const rateio = await um(
+      `select 1 from divisoes_itens d join itens_pedido i on i.id=d.item_id join pedidos p on p.id=i.pedido_id where p.comanda_id=$1
+       union all select 1 from divisoes_itens_participantes where comanda_id=$1 limit 1`,
+      [cm.id], c,
+    );
+    if (rateio) throw new ServiceError("Desfaça a divisão do item antes de excluir permanentemente esta comanda", "CONFLITO");
     await c.query(`delete from pagamentos where comanda_id=$1`, [cm.id]);
     await c.query(`delete from pedidos where comanda_id=$1`, [cm.id]);
     await c.query(`delete from comandas where id=$1`, [cm.id]);
@@ -162,6 +169,100 @@ export async function fecharComandaComDescontoTotal(ctx: Ctx, comandaId: string,
          observacao_fechamento=case when $3='' then observacao_fechamento else $3 end where id=$1`,
       [cm.id, sessao.uid, obs],
     );
+  });
+}
+
+/** Divide financeiramente o item de origem entre comandas abertas da mesma mesa. */
+export async function dividirItemComanda(
+  ctx: Ctx,
+  pedidoId: string,
+  itemId: string,
+  comandaIdsEntrada: string[],
+  valoresPersonalizados?: Array<{ comandaId: string; valor: number }>,
+): Promise<void> {
+  const sessao = exigir(ctx, "garcom", "caixa");
+  const comandaIds = [...new Set((Array.isArray(comandaIdsEntrada) ? comandaIdsEntrada : []).map((id) => String(id).trim()).filter(Boolean))];
+  if (comandaIds.length < 2) throw new ServiceError("Escolha ao menos duas comandas para dividir o item");
+  if (comandaIds.length > 20) throw new ServiceError("É possível dividir um item entre até 20 comandas");
+
+  await tx(async (c) => {
+    const item = await um<{ id: string; comandaId: string; mesaId: string | null; status: string; preco: number; quantidade: number }>(
+      `select i.id, p.comanda_id as "comandaId", cm.mesa_id as "mesaId", i.status,
+              i.preco_unitario as preco, i.quantidade
+       from itens_pedido i join pedidos p on p.id = i.pedido_id join comandas cm on cm.id = p.comanda_id
+       where i.id = $1 and p.id = $2 for update of i, cm`,
+      [String(itemId), String(pedidoId)],
+      c,
+    );
+    if (!item) throw new ServiceError("Item não encontrado", "NAO_ENCONTRADO");
+    if (item.status === "cancelado") throw new ServiceError("Item cancelado não pode ser dividido", "CONFLITO");
+    if (!item.mesaId) throw new ServiceError("Só é possível dividir itens de comandas vinculadas a uma mesa", "CONFLITO");
+    if (!comandaIds.includes(item.comandaId)) throw new ServiceError("A comanda onde o item foi lançado precisa participar da divisão");
+
+    const source = await um<{ status: string }>(`select status from comandas where id=$1`, [item.comandaId], c);
+    if (source?.status !== "aberta") throw new ServiceError("A comanda de origem precisa estar aberta para dividir o item", "CONFLITO");
+    const existente = await um(`select id from divisoes_itens where item_id=$1`, [item.id], c);
+    if (existente) throw new ServiceError("Este item já está dividido", "CONFLITO");
+
+    const participantes = await query<{ id: string; status: string; mesaId: string | null }>(
+      `select id, status, mesa_id as "mesaId" from comandas where id=any($1) order by id for update`,
+      [comandaIds], c,
+    );
+    if (participantes.length !== comandaIds.length || participantes.some((cm) => cm.status !== "aberta" || cm.mesaId !== item.mesaId)) {
+      throw new ServiceError("Selecione apenas comandas abertas da mesma mesa", "CONFLITO");
+    }
+    const pagamento = await um(`select 1 from pagamentos where comanda_id=any($1) and not estornado limit 1`, [comandaIds], c);
+    if (pagamento) throw new ServiceError("Não é possível dividir item depois que uma das comandas já recebeu pagamento", "CONFLITO");
+
+    const adicional = await um<{ total: number }>(`select coalesce(sum(preco),0)::numeric as total from item_adicionais where item_id=$1`, [item.id], c);
+    const totalCentavos = Math.round(round2((item.preco + (adicional?.total ?? 0)) * item.quantidade) * 100);
+    if (totalCentavos < comandaIds.length) throw new ServiceError("O valor do item é baixo demais para dividir entre tantas comandas");
+
+    let valores: number[];
+    if (valoresPersonalizados !== undefined) {
+      const informados = new Map(valoresPersonalizados.map((v) => [String(v.comandaId), Math.round(Number(v.valor) * 100)]));
+      if (informados.size !== comandaIds.length || comandaIds.some((id) => !informados.has(id))) throw new ServiceError("Informe um valor para cada comanda participante");
+      valores = comandaIds.map((id) => informados.get(id)!);
+      if (valores.some((v) => !Number.isSafeInteger(v) || v < 1) || valores.reduce((s, v) => s + v, 0) !== totalCentavos) {
+        throw new ServiceError(`Os valores precisam somar ${round2(totalCentavos / 100).toFixed(2).replace(".", ",")}`);
+      }
+    } else {
+      const base = Math.floor(totalCentavos / comandaIds.length);
+      const centavosRestantes = totalCentavos % comandaIds.length;
+      valores = comandaIds.map((_, i) => base + (i < centavosRestantes ? 1 : 0));
+    }
+
+    const divisao = await um<{ id: string }>(
+      `insert into divisoes_itens (item_id, criado_por) values ($1,$2) returning id`,
+      [item.id, sessao.uid], c,
+    );
+    for (const [parte, comandaParticipante] of comandaIds.entries()) {
+      await c.query(
+        `insert into divisoes_itens_participantes (divisao_id, comanda_id, valor, parte) values ($1,$2,$3,$4)`,
+        [divisao!.id, comandaParticipante, valores[parte] / 100, parte + 1],
+      );
+    }
+  });
+}
+
+/** Remove um rateio ainda sem pagamentos e restaura o item ao valor integral da comanda de origem. */
+export async function removerDivisaoItemComanda(ctx: Ctx, itemId: string): Promise<void> {
+  exigir(ctx, "garcom", "caixa");
+  await tx(async (c) => {
+    const divisao = await um<{ id: string }>(`select id from divisoes_itens where item_id=$1 for update`, [String(itemId)], c);
+    if (!divisao) throw new ServiceError("A divisão não foi encontrada", "NAO_ENCONTRADO");
+    const bloqueio = await um(
+      `select 1 from divisoes_itens_participantes part
+       join comandas cm on cm.id=part.comanda_id
+       where part.divisao_id=$1 and cm.status not in ('aberta','aguardando_pagamento')
+       union all
+       select 1 from divisoes_itens_participantes part
+       join pagamentos pg on pg.comanda_id=part.comanda_id and not pg.estornado
+       where part.divisao_id=$1 limit 1`,
+      [divisao.id], c,
+    );
+    if (bloqueio) throw new ServiceError("Não dá para desfazer: uma comanda participante já foi encerrada ou recebeu pagamento");
+    await c.query(`delete from divisoes_itens where id=$1`, [divisao.id]);
   });
 }
 
@@ -225,6 +326,8 @@ export async function cancelarComanda(ctx: Ctx, comandaId: string, _usuarioId?: 
   await tx(async (c) => {
     const cm = await um<{ id: string }>(`select id from comandas where id = $1 for update`, [comandaId], c);
     if (!cm) throw new ServiceError("Comanda não encontrada", "NAO_ENCONTRADO");
+    const rateio = await um(`select id from divisoes_itens_participantes where comanda_id=$1 limit 1`, [cm.id], c);
+    if (rateio) throw new ServiceError("Desfaça as divisões de itens desta comanda antes de cancelá-la", "CONFLITO");
     const pg = await um<{ n: number }>(
       `select count(*)::int as n from pagamentos where comanda_id = $1 and not estornado`,
       [comandaId],

@@ -1,7 +1,8 @@
 import type { Comanda, ItemPedido, Pagamento, Pedido, TotaisComanda } from "@/types";
 import { round2 } from "./utils";
 
-export function totalItem(item: Pick<ItemPedido, "precoUnitario" | "quantidade" | "adicionais">) {
+export function totalItem(item: Pick<ItemPedido, "precoUnitario" | "quantidade" | "adicionais" | "valorDividido">) {
+  if (item.valorDividido !== undefined) return round2(item.valorDividido);
   const adicionais = item.adicionais.reduce((s, a) => s + a.preco, 0);
   return round2((item.precoUnitario + adicionais) * item.quantidade);
 }

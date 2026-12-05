@@ -181,6 +181,16 @@ export interface ItemPedido {
   observacao?: string;
   setorId: ID;
   status: StatusPedido;
+  /** item virtual de um rateio; o registro original continua único para produção e estoque */
+  valorDividido?: number;
+  divisao?: {
+    id: ID;
+    parte: number;
+    partes: number;
+    comandaOrigemNumero: number;
+    itemOrigemId: ID;
+    origem: boolean;
+  };
 }
 
 export interface Pedido {
@@ -192,6 +202,7 @@ export interface Pedido {
   criadoEm: ISODate;
   atualizadoEm: ISODate;
   itens: ItemPedido[];
+  divisaoDeComandaOrigemNumero?: number;
 }
 
 export interface Pagamento {
