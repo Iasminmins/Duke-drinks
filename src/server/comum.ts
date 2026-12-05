@@ -68,8 +68,9 @@ export async function getTaxaServico(c: Q): Promise<number> {
   return r?.t ?? 10;
 }
 
-export async function carregarPedidos(c: Q, comandaIds: string[]): Promise<Pedido[]> {
-  if (!comandaIds.length) return [];
+export async function carregarPedidos(c: Q, comandas: Comanda[]): Promise<Pedido[]> {
+  if (!comandas.length) return [];
+  const comandaIds = comandas.map((cm) => cm.id);
   const pedidos = await query<Omit<Pedido, "itens">>(
     `select p.id, p.numero, p.comanda_id as "comandaId", c.numero as "comandaNumero", p.origem,
             p.criado_em as "criadoEm", p.atualizado_em as "atualizadoEm"
@@ -79,37 +80,104 @@ export async function carregarPedidos(c: Q, comandaIds: string[]): Promise<Pedid
     [comandaIds],
     c,
   );
-  if (!pedidos.length) return [];
-  const itens = await query<Omit<ItemPedido, "adicionais"> & { pedidoId: string }>(
+  const itens = pedidos.length ? await query<Omit<ItemPedido, "adicionais" | "divisao" | "valorDividido"> & { pedidoId: string }>(
     `select i.id, i.pedido_id as "pedidoId", i.produto_id as "produtoId", i.nome,
             i.preco_unitario as "precoUnitario", i.quantidade, pr.unidade, i.observacao,
             i.setor_id as "setorId", i.status
      from itens_pedido i join produtos pr on pr.id=i.produto_id where i.pedido_id = any($1) order by i.seq`,
     [pedidos.map((p) => p.id)],
     c,
+  ) : [];
+  const divisoes = await query<{
+    divisaoId: string; itemId: string; divisaoCriadaEm: string;
+    sourcePedidoId: string; sourcePedidoNumero: number; sourceComandaId: string; sourceComandaNumero: number;
+    participanteComandaId: string; participanteComandaNumero: number; valor: number; parte: number; partes: number;
+    produtoId: string; nome: string; precoUnitario: number; quantidade: number; unidade: string; observacao: string | null;
+    setorId: string; status: ItemPedido["status"];
+  }>(
+    `select d.id as "divisaoId", d.item_id as "itemId", d.criado_em as "divisaoCriadaEm",
+            p.id as "sourcePedidoId", p.numero as "sourcePedidoNumero", origem.id as "sourceComandaId",
+            origem.numero as "sourceComandaNumero", part.comanda_id as "participanteComandaId",
+            destino.numero as "participanteComandaNumero", part.valor, part.parte,
+            count(*) over (partition by d.id)::int as partes,
+            i.produto_id as "produtoId", i.nome, i.preco_unitario as "precoUnitario", i.quantidade,
+            pr.unidade, i.observacao, i.setor_id as "setorId", i.status
+     from divisoes_itens d
+     join itens_pedido i on i.id = d.item_id
+     join produtos pr on pr.id = i.produto_id
+     join pedidos p on p.id = i.pedido_id
+     join comandas origem on origem.id = p.comanda_id
+     join divisoes_itens_participantes part on part.divisao_id = d.id
+     join comandas destino on destino.id = part.comanda_id
+     where origem.id = any($1) or part.comanda_id = any($1)
+     order by d.criado_em, part.parte`,
+    [comandaIds],
+    c,
   );
-  const adics = itens.length
+  const adics = itens.length || divisoes.length
     ? await query<{ itemId: string; adicionalId: string; nome: string; preco: number }>(
         `select item_id as "itemId", adicional_id as "adicionalId", nome, preco
          from item_adicionais where item_id = any($1) order by id`,
-        [itens.map((i) => i.id)],
+        [[...new Set([...itens.map((i) => i.id), ...divisoes.map((d) => d.itemId)])]],
         c,
       )
     : [];
-  return pedidos.map((p) => ({
+  const detalhePedidos = pedidos.map((p) => ({
     ...p,
     itens: itens
       .filter((i) => i.pedidoId === p.id)
       .map(({ pedidoId: _p, ...i }) => {
         void _p;
+        const parcela = divisoes.find((d) => d.itemId === i.id && d.participanteComandaId === p.comandaId);
         return {
           ...i,
           adicionais: adics
             .filter((a) => a.itemId === i.id)
             .map((a) => ({ adicionalId: a.adicionalId, nome: a.nome, preco: a.preco })),
+          ...(parcela ? {
+            valorDividido: parcela.valor,
+            divisao: {
+              id: parcela.divisaoId,
+              parte: parcela.parte,
+              partes: parcela.partes,
+              comandaOrigemNumero: parcela.sourceComandaNumero,
+              itemOrigemId: parcela.itemId,
+              origem: true,
+            },
+          } : {}),
         };
       }),
   }));
+  const virtual = divisoes
+    .filter((d) => d.participanteComandaId !== d.sourceComandaId && comandaIds.includes(d.participanteComandaId))
+    .map((d) => {
+      const item: ItemPedido = {
+        id: `divisao:${d.divisaoId}:${d.participanteComandaId}`,
+        produtoId: d.produtoId,
+        nome: d.nome,
+        precoUnitario: d.precoUnitario,
+        quantidade: d.quantidade,
+        unidade: d.unidade,
+        observacao: d.observacao ?? undefined,
+        setorId: d.setorId,
+        status: d.status,
+        adicionais: adics.filter((a) => a.itemId === d.itemId).map((a) => ({ adicionalId: a.adicionalId, nome: a.nome, preco: a.preco })),
+        valorDividido: d.valor,
+        divisao: { id: d.divisaoId, parte: d.parte, partes: d.partes, comandaOrigemNumero: d.sourceComandaNumero, itemOrigemId: d.itemId, origem: false },
+      };
+      return {
+        id: `divisao-pedido:${d.divisaoId}:${d.participanteComandaId}`,
+        numero: d.sourcePedidoNumero,
+        comandaId: d.participanteComandaId,
+        comandaNumero: d.participanteComandaNumero,
+        origem: "garcom" as const,
+        criadoEm: d.divisaoCriadaEm,
+        atualizadoEm: d.divisaoCriadaEm,
+        divisaoDeComandaOrigemNumero: d.sourceComandaNumero,
+        itens: [item],
+      } satisfies Pedido;
+    });
+  return [...detalhePedidos, ...virtual];
 }
 
 export async function carregarPagamentos(c: Q, comandaIds: string[]): Promise<Pagamento[]> {
@@ -129,7 +197,7 @@ export async function carregarPagamentos(c: Q, comandaIds: string[]): Promise<Pa
 export async function detalhar(c: Q, comandas: Comanda[]): Promise<ComandaDetalhada[]> {
   if (!comandas.length) return [];
   const ids = comandas.map((x) => x.id);
-  const pedidos = await carregarPedidos(c, ids);
+  const pedidos = await carregarPedidos(c, comandas);
   const pagamentos = await carregarPagamentos(c, ids);
   const taxa = await getTaxaServico(c);
   return comandas.map((cm) => {

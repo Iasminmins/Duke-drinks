@@ -154,6 +154,7 @@ export function ComandaDetalhe({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className={cn("break-words text-sm font-semibold", i.status === "cancelado" && "text-subtle line-through")}>{i.nome}</p>
+                  {i.divisao && <p className="mt-1 text-xs font-medium text-gold">Parte {i.divisao.parte} de {i.divisao.partes} · divisão da comanda {i.divisao.comandaOrigemNumero}</p>}
                   {i.adicionais.length > 0 && <p className="mt-0.5 break-words text-xs text-muted">+ {i.adicionais.map((a) => `${a.nome} (${formatBRL(a.preco)})`).join(", ")}</p>}
                 </div>
                 <b className="shrink-0 text-right tabular-nums">{formatBRL(totalItem(i))}</b>
@@ -163,7 +164,7 @@ export function ComandaDetalhe({
                 <span>{formatBRL(i.precoUnitario)}{i.unidade?.toLowerCase() === "kg" ? "/kg" : ""} cada</span>
                 {i.status === "cancelado" && <span className="font-semibold text-danger-fg">Cancelado</span>}
               </div>
-              {editavel && i.status !== "cancelado" && <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
+              {editavel && i.status !== "cancelado" && !i.divisao && <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
                 <input aria-label={`Editar quantidade de ${i.nome}`} type="number" min="0.001" max="50" step={i.unidade?.toLowerCase() === "kg" ? "0.001" : "1"}
                   value={edicoes[i.id] ?? i.quantidade} onChange={(e) => setEdicoes((x) => ({ ...x, [i.id]: Number(e.target.value) }))}
                   className="h-11 min-w-0 w-full rounded-lg border border-line bg-surface px-2 text-right tabular-nums" />
@@ -192,12 +193,13 @@ export function ComandaDetalhe({
                 <td className="py-2 pr-2 font-semibold tabular-nums">{i.unidade?.toLowerCase() === "kg" ? `${Number(i.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg` : `${i.quantidade}×`}</td>
                 <td className="py-2">
                   {i.nome}
+                  {i.divisao && <span className="ml-2 text-xs font-medium text-gold">Parte {i.divisao.parte} de {i.divisao.partes} · comanda {i.divisao.comandaOrigemNumero}</span>}
                   {i.adicionais.length > 0 && <span className="block text-xs text-muted">+ {i.adicionais.map((a) => `${a.nome} (${formatBRL(a.preco)})`).join(", ")}</span>}
                 </td>
                 <td className="py-2 text-right tabular-nums text-muted">{formatBRL(i.precoUnitario)}{i.unidade?.toLowerCase() === "kg" ? "/kg" : ""}</td>
                 <td className="py-2 text-right tabular-nums">{formatBRL(totalItem(i))}</td>
                 {editavel && <td className="py-2 pl-2 text-right">
-                  {i.status !== "cancelado" && <div className="flex justify-end gap-1">
+                  {i.status !== "cancelado" && !i.divisao && <div className="flex justify-end gap-1">
                     <input aria-label={`Editar quantidade de ${i.nome}`} type="number" min="0.001" max="50" step={i.unidade?.toLowerCase() === "kg" ? "0.001" : "1"}
                       value={edicoes[i.id] ?? i.quantidade} onChange={(e) => setEdicoes((x) => ({ ...x, [i.id]: Number(e.target.value) }))}
                       className="h-9 w-20 rounded-lg border border-line bg-surface px-2 text-right tabular-nums" />

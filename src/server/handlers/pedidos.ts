@@ -293,7 +293,7 @@ export async function criarPedido(ctx: Ctx, dados: NovoPedido): Promise<Pedido> 
         ]);
       }
     }
-    return (await carregarPedidos(c, [cm.id])).find((p) => p.id === ped!.id)!;
+    return (await carregarPedidos(c, [cm])).find((p) => p.id === ped!.id)!;
   });
 }
 
@@ -431,6 +431,9 @@ export async function cancelarItem(ctx: Ctx, pedidoId: string, itemId: string): 
     if (r.comanda === "fechada" || r.comanda === "cancelada") {
       throw new ServiceError("Comanda fechada não pode ser alterada", "PROIBIDO");
     }
+    if (await um(`select id from divisoes_itens where item_id=$1`, [itemId], c)) {
+      throw new ServiceError("Desfaça a divisão antes de cancelar este item", "CONFLITO");
+    }
     if (r.status === "entregue") throw new ServiceError("Item já entregue. Peça ao caixa para ajustar a conta.", "PROIBIDO");
     await c.query(`update itens_pedido set status = 'cancelado' where id = $1`, [itemId]);
     if (r.estoqueBaixado) {
@@ -455,6 +458,9 @@ export async function editarQuantidadeItem(ctx: Ctx, pedidoId: string, itemId: s
     );
     if (!item) throw new ServiceError("Item não encontrado", "NAO_ENCONTRADO");
     if (["fechada", "cancelada"].includes(item.comanda) || item.status === "cancelado") throw new ServiceError("Este item não pode mais ser alterado", "PROIBIDO");
+    if (await um(`select id from divisoes_itens where item_id=$1`, [itemId], c)) {
+      throw new ServiceError("Desfaça a divisão antes de alterar a quantidade deste item", "CONFLITO");
+    }
     const porPeso = item.unidade.trim().toLowerCase() === "kg";
     if (!Number.isFinite(quantidade) || quantidade <= 0 || quantidade > 50 || (porPeso ? Math.abs(quantidade * 1000 - Math.round(quantidade * 1000)) > 1e-7 : !Number.isInteger(quantidade))) {
       throw new ServiceError(porPeso ? "Informe um peso válido com até três casas decimais" : "Informe uma quantidade inteira válida");

@@ -71,6 +71,8 @@ export const REGISTRO: Record<string, H> = {
   restaurarComandaHistorico: comandas.restaurarComandaHistorico,
   excluirComandaHistoricoPermanentemente: comandas.excluirComandaHistoricoPermanentemente,
   fecharComandaComDescontoTotal: comandas.fecharComandaComDescontoTotal,
+  dividirItemComanda: comandas.dividirItemComanda,
+  removerDivisaoItemComanda: comandas.removerDivisaoItemComanda,
   chamarGarcom: comandas.chamarGarcom,
   atenderChamado: comandas.atenderChamado,
   pedirConta: comandas.pedirConta,
