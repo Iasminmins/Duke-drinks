@@ -40,3 +40,4 @@ Adicionar à tabela `comandas` observação de fechamento, data/usuário do arqu
 
 - Comandas fechadas nas últimas 24 horas permanecem visíveis na aba Todas e também têm uma aba Fechadas com contador; a lista identifica quando foram encerradas e mostra o valor efetivamente pago.
 - Se o desconto cobrir todo o total e ainda não houver pagamento, a tela oferece confirmação de fechamento com observação opcional. A comanda é fechada sem criar um pagamento de valor zero; pagamentos parciais continuam sendo registrados pelo fluxo normal.
+- A aba Fechadas usa por padrão a data de hoje no fuso de São Paulo e permite escolher outro dia. O histórico ganha atalhos Hoje, Ontem, Últimos 7 dias e Este mês, resumo de recebimentos/descontos/cancelamentos e detalhamento recolhível por dia.

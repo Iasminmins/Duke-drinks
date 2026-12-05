@@ -24,7 +24,7 @@ const hojeISO = () => dataISOEmFuso();
 const diasAtras = (n: number) => deslocarDataISO(hojeISO(), -n);
 
 export default function HistoricoPage() {
-  const [f, setF] = useState<FiltroHistorico>({ de: diasAtras(7), ate: hojeISO() });
+  const [f, setF] = useState<FiltroHistorico>({ de: diasAtras(6), ate: hojeISO() });
   const [aberta, setAberta] = useState<string | null>(null);
   const [confirmarArquivamento, setConfirmarArquivamento] = useState(false);
   const queryClient = useQueryClient();
@@ -33,7 +33,30 @@ export default function HistoricoPage() {
   const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
   const nome = (id?: string) => usuariosQ.data?.find((u) => u.id === id)?.nome ?? "—";
 
-  const total = useMemo(() => (q.data ?? []).filter((c) => c.status === "fechada").reduce((s, c) => s + c.totais.pago, 0), [q.data]);
+  const resumo = useMemo(() => {
+    const registros = q.data ?? [];
+    const fechadas = registros.filter((c) => c.status === "fechada");
+    const canceladas = registros.filter((c) => c.status === "cancelada");
+    const porDia = new Map<string, { fechadas: number; canceladas: number; recebido: number; descontos: number }>();
+    for (const c of registros) {
+      const referencia = c.fechadaEm ?? c.abertaEm;
+      const dia = dataISOEmFuso(new Date(referencia));
+      const linha = porDia.get(dia) ?? { fechadas: 0, canceladas: 0, recebido: 0, descontos: 0 };
+      if (c.status === "fechada") {
+        linha.fechadas += 1;
+        linha.recebido += c.totais.pago;
+        linha.descontos += c.desconto;
+      } else linha.canceladas += 1;
+      porDia.set(dia, linha);
+    }
+    return {
+      fechadas: fechadas.length,
+      canceladas: canceladas.length,
+      recebido: fechadas.reduce((s, c) => s + c.totais.pago, 0),
+      descontos: fechadas.reduce((s, c) => s + c.desconto, 0),
+      porDia: [...porDia.entries()].sort(([a], [b]) => b.localeCompare(a)),
+    };
+  }, [q.data]);
   const atual = q.data?.find((c) => c.id === aberta);
   const arquivar = useMutation({
     mutationFn: () => arquivarComandaHistorico(aberta!),
@@ -48,7 +71,13 @@ export default function HistoricoPage() {
 
   return (
     <div className="space-y-5">
-      <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+      <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-8">
+        <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-6">
+          <Button size="sm" variant="secondary" onClick={() => setF({ ...f, de: hojeISO(), ate: hojeISO() })}>Hoje</Button>
+          <Button size="sm" variant="secondary" onClick={() => { const ontem = diasAtras(1); setF({ ...f, de: ontem, ate: ontem }); }}>Ontem</Button>
+          <Button size="sm" variant="secondary" onClick={() => setF({ ...f, de: diasAtras(6), ate: hojeISO() })}>Últimos 7 dias</Button>
+          <Button size="sm" variant="secondary" onClick={() => setF({ ...f, de: `${hojeISO().slice(0, 8)}01`, ate: hojeISO() })}>Este mês</Button>
+        </div>
         <label className="text-xs text-muted sm:col-span-2 lg:col-span-2">
           Buscar comanda ou cliente
           <Input value={f.busca ?? ""} onChange={(e) => setF({ ...f, busca: e.target.value })} placeholder="Número, cliente ou observação" className="mt-1" />
@@ -85,10 +114,26 @@ export default function HistoricoPage() {
           </Select>
         </label>
         <div className="flex flex-col justify-end rounded-lg bg-bg-soft px-3 py-2">
-          <span className="text-xs text-subtle">{q.data?.length ?? 0} comanda(s)</span>
-          <span className="font-display text-2xl text-gold">{formatBRL(total)}</span>
+          <span className="text-xs text-subtle">{resumo.fechadas} fechada(s) · {resumo.canceladas} cancelada(s)</span>
+          <span className="font-display text-2xl text-gold">{formatBRL(resumo.recebido)}</span>
+          <span className="text-xs text-muted">Recebido · descontos {formatBRL(resumo.descontos)}</span>
         </div>
       </Card>
+
+      {q.data && q.data.length > 0 && <details className="rounded-card border border-line bg-surface p-4">
+        <summary className="cursor-pointer font-semibold">Resumo por dia ({resumo.porDia.length})</summary>
+        <div className="mt-3 divide-y divide-line">
+          {resumo.porDia.map(([dia, r]) => {
+            const [ano, mes, data] = dia.split("-");
+            return <div key={dia} className="grid gap-1 py-3 text-sm sm:grid-cols-[1fr_auto_auto_auto] sm:items-center sm:gap-4">
+              <b>{data}/{mes}/{ano}</b>
+              <span>{r.fechadas} fechada(s) · {r.canceladas} cancelada(s)</span>
+              <span className="text-gold">Descontos {formatBRL(r.descontos)}</span>
+              <span className="font-semibold">Recebido {formatBRL(r.recebido)}</span>
+            </div>;
+          })}
+        </div>
+      </details>}
 
       {q.isLoading && <SkeletonLista />}
       {q.isError && <ErrorState onRetry={() => q.refetch()} />}
