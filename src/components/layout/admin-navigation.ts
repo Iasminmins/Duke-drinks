@@ -6,6 +6,8 @@ export const ADMIN_NAV: ItemNav[] = [
   { href: "/admin/areas", label: "Áreas de trabalho", icon: LayoutGrid },
   { href: "/caixa/balcao", label: "Caixa de balcão", icon: ScanBarcode, modulo: "balcao" },
   { href: "/garcom", label: "Atendimento", icon: ConciergeBell },
+  { href: "/caixa", label: "Comandas", icon: Ticket, exato: true },
+  { href: "/caixa/dia", label: "Caixa do dia", icon: Wallet },
   {
     href: "/kds/cozinha",
     label: "Produção",
@@ -31,8 +33,6 @@ export const ADMIN_NAV: ItemNav[] = [
   { href: "/admin/adicionais", label: "Adicionais", icon: Plus },
   { href: "/admin/setores", label: "Setores", icon: Warehouse },
   { href: "/admin/estoque", label: "Estoque", icon: Boxes, modulo: "estoque" },
-  { href: "/caixa", label: "Comandas", icon: Ticket, exato: true },
-  { href: "/caixa/dia", label: "Caixa do dia", icon: Wallet },
   { href: "/caixa/historico", label: "Histórico", icon: History },
   { href: "/delivery", label: "Delivery", icon: Truck, modulo: "delivery" },
   { href: "/admin/clientes", label: "Clientes", icon: Users, modulo: "delivery" },
