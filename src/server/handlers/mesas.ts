@@ -17,6 +17,20 @@ export async function listarComandasAtivas(ctx: Ctx): Promise<ComandaDetalhada[]
   return detalhar(pool(), cms);
 }
 
+/** comandas em atendimento e fechadas durante o caixa atual para o painel do garçom */
+export async function listarComandasAtendimento(ctx: Ctx): Promise<ComandaDetalhada[]> {
+  exigir(ctx, "garcom", "caixa");
+  const caixa = await um<{ abertoEm: string }>(`select aberto_em as "abertoEm" from caixas where fechado_em is null limit 1`);
+  const cms = await query<Comanda>(
+    `${COMANDA_SQL}
+     where c.status in ${ATIVAS}
+        or (c.status = 'fechada' and c.arquivada_em is null and $1::timestamptz is not null and c.fechada_em >= $1::timestamptz)
+     order by case c.status when 'aguardando_pagamento' then 0 when 'aberta' then 1 else 2 end, c.numero`,
+    [caixa?.abertoEm ?? null],
+  );
+  return detalhar(pool(), cms);
+}
+
 export async function listarMesas(ctx: Ctx): Promise<Mesa[]> {
   exigir(ctx, "admin", "garcom", "caixa");
   return query<Mesa>(`${MESA_SQL} order by numero`);

@@ -51,6 +51,7 @@ export const REGISTRO: Record<string, H> = {
   excluirSetor: cardapio.excluirSetor,
   // mesas
   listarComandasAtivas: mesas.listarComandasAtivas,
+  listarComandasAtendimento: mesas.listarComandasAtendimento,
   listarMesas: mesas.listarMesas,
   entrarPorQr: mesas.entrarPorQr,
   abrirComanda: mesas.abrirComanda,

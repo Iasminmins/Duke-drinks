@@ -36,23 +36,20 @@ export async function getComanda(ctx: Ctx, id: string, codigo?: string): Promise
   return (await detalhar(pool(), [cm]))[0];
 }
 
-export async function listarComandas(ctx: Ctx, status: StatusComanda[], diaFechadas?: string): Promise<ComandaDetalhada[]> {
+export async function listarComandas(ctx: Ctx, status: StatusComanda[]): Promise<ComandaDetalhada[]> {
   exigir(ctx, "caixa");
   const lista = (Array.isArray(status) ? status : []).filter((s) =>
     ["aberta", "aguardando_pagamento", "fechada", "cancelada"].includes(s),
   );
-  const dia = diaFechadas && /^\d{4}-\d{2}-\d{2}$/.test(diaFechadas) ? diaFechadas : null;
+  const caixa = await um<{ abertoEm: string }>(`select aberto_em as "abertoEm" from caixas where fechado_em is null limit 1`);
   const cms = await query<Comanda>(
     `${COMANDA_SQL}
      where c.status = any($1)
        and (c.status not in ('fechada','cancelada') or c.arquivada_em is null)
        and (c.status in ('aberta','aguardando_pagamento') or (
-         c.status in ('fechada','cancelada') and (
-           ($2::date is null and c.fechada_em >= now() - interval '24 hours') or
-           ($2::date is not null and (c.fechada_em at time zone '${TZ}')::date = $2::date)
-         )
+         c.status = 'fechada' and $2::timestamptz is not null and c.fechada_em >= $2::timestamptz
        ))`,
-    [lista, dia],
+    [lista, caixa?.abertoEm ?? null],
   );
   const det = await detalhar(pool(), cms);
   return det.sort((a, b) => {

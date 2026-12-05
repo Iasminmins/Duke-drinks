@@ -70,6 +70,7 @@ export function ComandaDetalhe({
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        qc.invalidateQueries({ queryKey: ["comandas-atendimento"] }),
         qc.invalidateQueries({ queryKey: ["comandas-ativas"] }),
         qc.invalidateQueries({ queryKey: ["historico"] }),
       ]);
@@ -89,7 +90,7 @@ export function ComandaDetalhe({
     mutationFn: () => fecharComandaComDescontoTotal(comanda.id, observacaoFechamentoDesconto),
     onSuccess: async () => {
       setFecharDesconto(false);
-      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-atendimento"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
       toast.success(`Comanda ${comanda.numero} fechada com desconto integral`);
     },
     onError: (e) => toast.error(mensagemErro(e)),
@@ -99,7 +100,7 @@ export function ComandaDetalhe({
     mutationFn: ({ pedidoId, itemId, quantidade }: { pedidoId: string; itemId: string; quantidade: number }) => editarQuantidadeItem(pedidoId, itemId, quantidade),
     onSuccess: async () => {
       setEdicoes({});
-      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-ativas"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-ativas"] }), qc.invalidateQueries({ queryKey: ["comandas-atendimento"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
       toast.success("Quantidade atualizada");
     },
     onError: (e) => toast.error(mensagemErro(e)),
@@ -107,7 +108,7 @@ export function ComandaDetalhe({
   const removerItem = useMutation({
     mutationFn: ({ pedidoId, itemId }: { pedidoId: string; itemId: string }) => cancelarItem(pedidoId, itemId),
     onSuccess: async () => {
-      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-ativas"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-ativas"] }), qc.invalidateQueries({ queryKey: ["comandas-atendimento"] }), qc.invalidateQueries({ queryKey: ["historico"] })]);
       toast.success("Item cancelado; o estoque foi atualizado");
     },
     onError: (e) => toast.error(mensagemErro(e)),
@@ -115,7 +116,7 @@ export function ComandaDetalhe({
   const retomar = useMutation({
     mutationFn: () => reabrirComanda(comanda.id),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["comandas-caixa"] });
+      await Promise.all([qc.invalidateQueries({ queryKey: ["comandas-caixa"] }), qc.invalidateQueries({ queryKey: ["comandas-atendimento"] })]);
       router.push(`/garcom/comanda/${comanda.numero}/pedido`);
     },
     onError: (e) => toast.error(mensagemErro(e)),

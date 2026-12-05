@@ -8,8 +8,8 @@ export function getComanda(id: string, codigo?: string): Promise<ComandaDetalhad
   return rpc("getComanda", id, codigo);
 }
 
-export function listarComandas(status: StatusComanda[], diaFechadas?: string): Promise<ComandaDetalhada[]> {
-  return rpc("listarComandas", status, diaFechadas);
+export function listarComandas(status: StatusComanda[]): Promise<ComandaDetalhada[]> {
+  return rpc("listarComandas", status);
 }
 
 export interface FiltroHistorico {

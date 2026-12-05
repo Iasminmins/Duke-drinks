@@ -13,7 +13,6 @@ import { listarComandas } from "@/services/comandas.service";
 import { getCaixaAberto } from "@/services/caixa.service";
 import { getEstabelecimento } from "@/services/config.service";
 import { formatBRL, tempoDesde } from "@/lib/format";
-import { dataISOEmFuso } from "@/lib/data";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/stores/session";
 
@@ -24,10 +23,12 @@ export default function CaixaComandas() {
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busca, setBusca] = useState("");
   const [selecionada, setSelecionada] = useState<string | null>(null);
-  const [diaFechadas, setDiaFechadas] = useState(dataISOEmFuso);
-
-  const q = useQuery({ queryKey: ["comandas-caixa", diaFechadas], queryFn: () => listarComandas(["aberta", "aguardando_pagamento", "fechada"], diaFechadas) });
-  const caixaQ = useQuery({ queryKey: ["caixa-aberto"], queryFn: getCaixaAberto });
+  const q = useQuery({
+    queryKey: ["comandas-caixa"],
+    queryFn: () => listarComandas(["aberta", "aguardando_pagamento", "fechada"]),
+    refetchInterval: 5_000,
+  });
+  const caixaQ = useQuery({ queryKey: ["caixa-aberto"], queryFn: getCaixaAberto, refetchInterval: 5_000 });
   const estQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
 
   const comandas = q.data ?? [];
@@ -56,7 +57,7 @@ export default function CaixaComandas() {
     <div className="-mx-4 -my-6 lg:-mx-8">
       {caixaQ.data === null && (
         <div className="flex flex-wrap items-center gap-3 border-b border-red/40 bg-red-soft px-4 py-3 text-sm lg:px-8">
-          <span className="flex-1">O caixa está fechado. Abra o caixa para registrar pagamentos.</span>
+          <span className="flex-1">O caixa está fechado. As comandas abertas e que pediram a conta continuam visíveis; abra o caixa para registrar pagamentos.</span>
           <Link href="/caixa/dia" className="rounded-lg bg-red px-3 py-1.5 font-semibold text-cream">Abrir caixa</Link>
         </div>
       )}
@@ -88,10 +89,6 @@ export default function CaixaComandas() {
                 { valor: "fechada", label: "Fechadas", contador: fechadas },
               ]}
             />
-            {filtro === "fechada" && <div className="flex items-end gap-2">
-              <label className="flex-1 text-xs text-muted">Dia do fechamento<input type="date" value={diaFechadas} onChange={(e) => setDiaFechadas(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line bg-bg-soft px-3 text-sm text-cream" /></label>
-              <button type="button" onClick={() => setDiaFechadas(dataISOEmFuso())} className="h-10 rounded-lg border border-line px-3 text-sm font-medium text-muted hover:bg-surface">Hoje</button>
-            </div>}
           </div>
           <div className="flex-1 overflow-y-auto p-2">
             {q.isLoading && <SkeletonLista linhas={5} className="p-2" />}

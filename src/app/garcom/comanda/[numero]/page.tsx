@@ -67,6 +67,7 @@ export default function ComandaDetalhe() {
         queryClient.invalidateQueries({ queryKey: ["comandas-ativas"] }),
         queryClient.invalidateQueries({ queryKey: ["comanda", comandaId] }),
         queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-atendimento"] }),
       ]);
     },
     onError: erro,

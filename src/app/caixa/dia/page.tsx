@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, LockKeyhole, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,10 +26,18 @@ export default function CaixaDoDia() {
 
 function Abertura() {
   const usuario = useSession((s) => s.usuario)!;
+  const queryClient = useQueryClient();
   const [fundo, setFundo] = useState(200);
   const m = useMutation({
     mutationFn: () => abrirCaixa(fundo, usuario.id),
-    onSuccess: () => toast.success("Caixa aberto. Bom expediente!"),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["caixa-aberto"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-atendimento"] }),
+      ]);
+      toast.success("Caixa aberto. Bom expediente!");
+    },
     onError: (e) => toast.error(mensagemErro(e)),
   });
   return (
@@ -53,13 +61,19 @@ function Abertura() {
 
 function Fechamento({ caixaId }: { caixaId: string }) {
   const usuario = useSession((s) => s.usuario)!;
+  const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ["resumo-caixa", caixaId], queryFn: () => resumoCaixa(caixaId) });
   const [contado, setContado] = useState<Partial<Record<FormaPagamento, number>>>({});
   const [confirmar, setConfirmar] = useState(false);
 
   const fechar = useMutation({
     mutationFn: () => fecharCaixa(caixaId, contado, usuario.id),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["caixa-aberto"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        queryClient.invalidateQueries({ queryKey: ["comandas-atendimento"] }),
+      ]);
       toast.success("Caixa fechado e conferido");
       setConfirmar(false);
     },

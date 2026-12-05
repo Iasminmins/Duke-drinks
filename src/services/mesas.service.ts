@@ -6,6 +6,11 @@ export function listarComandasAtivas(): Promise<ComandaDetalhada[]> {
   return rpc("listarComandasAtivas");
 }
 
+/** comandas em atendimento mais fechadas na sessão atual do caixa */
+export function listarComandasAtendimento(): Promise<ComandaDetalhada[]> {
+  return rpc("listarComandasAtendimento");
+}
+
 export function listarMesas(): Promise<Mesa[]> {
   return rpc("listarMesas");
 }

@@ -104,6 +104,7 @@ export function PagamentoDialog({ comanda, open, onClose, onComandaFechada }: { 
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["comandas-ativas"] }),
         qc.invalidateQueries({ queryKey: ["comandas-caixa"] }),
+        qc.invalidateQueries({ queryKey: ["comandas-atendimento"] }),
         qc.invalidateQueries({ queryKey: ["comanda", comanda.id] }),
         qc.invalidateQueries({ queryKey: ["historico"] }),
         qc.invalidateQueries({ queryKey: ["resumo-caixa"] }),
