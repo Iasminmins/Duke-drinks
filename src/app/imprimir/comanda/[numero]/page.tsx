@@ -40,7 +40,6 @@ export default function ImprimirComanda() {
             </span>
           </div>
           <p className="font-display text-[14mm] leading-none text-gold">{c.numero}</p>
-          {c.clienteNome && <p className="text-[4mm] text-[#f5ecd7]">{c.clienteNome}</p>}
           <div className="rounded-[2mm] bg-white p-[2mm]">
             <QRCodeSVG value={`${origem}/k/${c.token}`} size={170} level="M" marginSize={1} title={`QR do cartão ${c.numero}`} />
           </div>
