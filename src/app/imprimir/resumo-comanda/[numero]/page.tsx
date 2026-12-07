@@ -26,7 +26,7 @@ function imprimirComprovante(comprovante: HTMLElement | null) {
   estiloMedicao.textContent = `
     .resumo-medicao { position: fixed; top: 0; left: -10000px; width: 58mm; visibility: hidden; }
     .resumo-medicao .resumo-comanda { box-sizing: border-box; width: 44mm; margin: 0 auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 12px/1.4 Arial, sans-serif; }
-    .resumo-medicao .resumo-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 1.5mm; }
+    .resumo-medicao .resumo-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 1.5mm; padding-right: 4mm; }
     .resumo-medicao .resumo-linha > :first-child { min-width: 0; overflow-wrap: anywhere; }
     .resumo-medicao .resumo-linha > :last-child { min-width: 0; white-space: nowrap; text-align: right; }
     .resumo-medicao .resumo-comanda h1 { font-size: 17px; letter-spacing: 0; }
@@ -43,7 +43,7 @@ function imprimirComprovante(comprovante: HTMLElement | null) {
   document.body.appendChild(medicao);
 
   const alturaPx = copia.getBoundingClientRect().height;
-  const alturaMm = Math.max(35, Math.ceil((alturaPx * 25.4) / 96) + 2);
+  const alturaMm = Math.max(1, Math.ceil((alturaPx * 25.4) / 96) + 1);
   medicao.remove();
   estiloMedicao.remove();
 
@@ -95,7 +95,7 @@ export default function ImprimirResumoComanda() {
         .resumo-identificacao p { margin: 3px 0; }
         .resumo-pedido { margin: 17px 0; }
         .resumo-pedido-titulo { margin: 0 0 10px; padding-bottom: 7px; border-bottom: 1px solid #e6e6e6; color: #646464; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-        .resumo-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+          .resumo-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 1.5mm; padding-right: 4mm; }
         .resumo-linha > :first-child { min-width: 0; overflow-wrap: anywhere; }
         .resumo-linha > :last-child { min-width: 0; white-space: nowrap; text-align: right; }
         .resumo-divisor { border: 0; border-top: 1px dashed #b9b9b9; margin: 15px 0; }
