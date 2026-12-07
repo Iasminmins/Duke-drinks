@@ -277,7 +277,8 @@ function OptionalMoneyInput({ value, onChange, id, disabled, className, "aria-la
 }) {
   const formatar = (preco: number | null) => preco == null ? "" : preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const [texto, setTexto] = useState(formatar(value));
-  useEffect(() => setTexto(formatar(value)), [value]);
+  const [focado, setFocado] = useState(false);
+  useEffect(() => { if (!focado) setTexto(formatar(value)); }, [value, focado]);
 
   return <div className={cn("relative", className)}>
     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-subtle">R$</span>
@@ -289,7 +290,7 @@ function OptionalMoneyInput({ value, onChange, id, disabled, className, "aria-la
       disabled={disabled}
       value={texto}
       placeholder="Igual à Loja física"
-      onFocus={(e) => e.currentTarget.select()}
+      onFocus={(e) => { setFocado(true); e.currentTarget.select(); }}
       onChange={(e) => {
         const digitos = e.target.value.replace(/\D/g, "").slice(0, 10);
         if (!digitos) {
@@ -298,9 +299,10 @@ function OptionalMoneyInput({ value, onChange, id, disabled, className, "aria-la
           return;
         }
         const preco = Number(digitos) / 100;
-        setTexto(formatar(preco));
+        setTexto(digitos);
         onChange(preco);
       }}
+      onBlur={() => { setFocado(false); setTexto(formatar(value)); }}
       className="h-11 w-full rounded-[10px] border border-line bg-bg-soft pl-10 pr-3 text-right font-mono text-base tabular-nums text-cream focus:border-gold focus:outline-none disabled:opacity-60"
     />
   </div>;
