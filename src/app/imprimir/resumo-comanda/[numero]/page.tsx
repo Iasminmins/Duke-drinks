@@ -25,15 +25,15 @@ function imprimirComprovante(comprovante: HTMLElement | null) {
   const estiloMedicao = document.createElement("style");
   estiloMedicao.textContent = `
     .resumo-medicao { position: fixed; top: 0; left: -10000px; width: 58mm; visibility: hidden; }
-    .resumo-medicao .resumo-comanda { box-sizing: border-box; width: 48mm; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 11px/1.35 Arial, sans-serif; }
-    .resumo-medicao .resumo-comanda h1 { font-size: 16px; letter-spacing: 0; }
+    .resumo-medicao .resumo-comanda { box-sizing: border-box; width: 48mm; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 12px/1.4 Arial, sans-serif; }
+    .resumo-medicao .resumo-comanda h1 { font-size: 17px; letter-spacing: 0; }
     .resumo-medicao .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
     .resumo-medicao .resumo-pedido { margin: 2mm 0; }
     .resumo-medicao .resumo-pedido-titulo { margin-bottom: 1mm; padding-bottom: 1mm; }
     .resumo-medicao .resumo-item { margin: 2mm 0; }
-    .resumo-medicao .resumo-secundario { font-size: 10px; }
+    .resumo-medicao .resumo-secundario { font-size: 11px; }
     .resumo-medicao .resumo-divisor { margin: 2.5mm 0; }
-    .resumo-medicao .resumo-total-final { font-size: 13px; }
+    .resumo-medicao .resumo-total-final { font-size: 15px; }
     .resumo-medicao .resumo-rodape { margin-top: 3mm; }
   `;
   document.head.appendChild(estiloMedicao);
@@ -108,15 +108,15 @@ export default function ImprimirResumoComanda() {
           .resumo-pagina { min-height: 0 !important; height: auto !important; padding: 0; background: #fff; }
           .resumo-topo, .resumo-ajuda { display: none !important; }
           .resumo-conteudo { height: auto !important; min-height: 0 !important; margin: 0; padding: 0; }
-          .resumo-comanda { width: 48mm; height: auto !important; min-height: 0 !important; margin: 0 auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 11px/1.35 Arial, sans-serif; }
-          .resumo-comanda h1 { font-size: 16px; letter-spacing: 0; }
+          .resumo-comanda { width: 48mm; height: auto !important; min-height: 0 !important; margin: 0 auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 12px/1.4 Arial, sans-serif; }
+          .resumo-comanda h1 { font-size: 17px; letter-spacing: 0; }
           .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
           .resumo-pedido { margin: 2mm 0; }
           .resumo-pedido-titulo { margin-bottom: 1mm; padding-bottom: 1mm; }
           .resumo-item { margin: 2mm 0; }
-          .resumo-secundario { font-size: 10px; }
+          .resumo-secundario { font-size: 11px; }
           .resumo-divisor { margin: 2.5mm 0; }
-          .resumo-total-final { font-size: 13px; }
+          .resumo-total-final { font-size: 15px; }
           .resumo-rodape { margin-top: 3mm; }
         }
       `}</style>
