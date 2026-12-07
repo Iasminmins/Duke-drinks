@@ -10,9 +10,9 @@ import { COMANDA_SQL, detalhar, erroAmigavel, exigir, type Ctx } from "../comum"
 const MESA_SQL = `select id, numero, lugares, ativa from mesas`;
 const ATIVAS = `('aberta','aguardando_pagamento')`;
 
-/** comandas em andamento (com pedidos e totais) para o garçom e o caixa */
+/** comandas em andamento (com pedidos e totais) para o garçom, caixa e admin */
 export async function listarComandasAtivas(ctx: Ctx): Promise<ComandaDetalhada[]> {
-  exigir(ctx, "garcom", "caixa");
+  exigir(ctx, "admin", "garcom", "caixa");
   const cms = await query<Comanda>(`${COMANDA_SQL} where c.status in ${ATIVAS} order by c.numero`);
   return detalhar(pool(), cms);
 }
