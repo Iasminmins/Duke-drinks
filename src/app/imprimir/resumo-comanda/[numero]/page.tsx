@@ -31,65 +31,114 @@ export default function ImprimirResumoComanda() {
     <RoleGuard papeis={["admin", "garcom", "caixa"]}>
       <style>{`
         @page { size: 80mm auto; margin: 3mm; }
-        .resumo-comanda { box-sizing: border-box; width: 74mm; margin: 8mm auto; padding: 0; color: #111; background: #fff; font: 11px/1.35 Arial, sans-serif; }
-        .resumo-comanda h1 { margin: 0; font-size: 18px; text-align: center; }
-        .resumo-comanda p { margin: 2mm 0; }
-        .resumo-linha { display: flex; justify-content: space-between; gap: 3mm; }
-        .resumo-divisor { border: 0; border-top: 1px dashed #555; margin: 2.5mm 0; }
-        .resumo-item { margin: 2mm 0; }
-        .resumo-secundario { color: #444; font-size: 10px; }
-        @media print { .resumo-comanda { margin: 0; } }
+        .resumo-pagina { min-height: 100vh; background: #f2f3f5; color: #17191f; }
+        .resumo-topo { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 12px clamp(16px, 4vw, 48px); border-bottom: 1px solid #e2e4e9; background: rgba(255,255,255,.94); backdrop-filter: blur(12px); }
+        .resumo-topo-texto { flex: 1; }
+        .resumo-topo-titulo { margin: 0; color: #17191f; font-size: 15px; font-weight: 700; }
+        .resumo-topo-subtitulo { margin: 3px 0 0; color: #737986; font-size: 12px; }
+        .resumo-botao { display: inline-flex; height: 44px; align-items: center; justify-content: center; gap: 9px; border: 0; border-radius: 11px; padding: 0 18px; background: #f5b800; color: #17130a; font-size: 14px; font-weight: 700; cursor: pointer; transition: background .15s, transform .15s; }
+        .resumo-botao:hover:not(:disabled) { background: #e5aa00; transform: translateY(-1px); }
+        .resumo-botao:disabled { cursor: wait; opacity: .55; }
+        .resumo-conteudo { padding: 36px 16px 64px; }
+        .resumo-ajuda { margin: 0 auto 14px; color: #737986; font-size: 12px; text-align: center; }
+        .resumo-comanda { box-sizing: border-box; width: min(100%, 420px); margin: 0 auto; padding: 32px 34px; border: 1px solid #e8e8e8; border-radius: 4px; color: #171717; background: #fff; box-shadow: 0 18px 55px rgba(20,24,35,.12), 0 2px 8px rgba(20,24,35,.05); font: 14px/1.45 Arial, sans-serif; }
+        .resumo-marca { margin: 0 0 4px; color: #777; font-size: 10px; font-weight: 700; letter-spacing: .15em; text-align: center; text-transform: uppercase; }
+        .resumo-comanda h1 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.035em; text-align: center; }
+        .resumo-identificacao { margin: 18px 0; padding: 13px 14px; border-radius: 9px; background: #f6f6f6; }
+        .resumo-identificacao p { margin: 3px 0; }
+        .resumo-pedido { margin: 17px 0; }
+        .resumo-pedido-titulo { margin: 0 0 10px; padding-bottom: 7px; border-bottom: 1px solid #e6e6e6; color: #646464; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+        .resumo-linha { display: flex; justify-content: space-between; gap: 12px; }
+        .resumo-linha > :last-child { flex-shrink: 0; text-align: right; }
+        .resumo-divisor { border: 0; border-top: 1px dashed #b9b9b9; margin: 15px 0; }
+        .resumo-item { margin: 10px 0; }
+        .resumo-item-nome { font-weight: 600; }
+        .resumo-secundario { margin: 4px 0 0; color: #626262; font-size: 11px; }
+        .resumo-totais { display: grid; gap: 7px; }
+        .resumo-total-final { margin-top: 2px; font-size: 17px; }
+        .resumo-rodape { margin: 18px 0 0; color: #555; font-size: 11px; text-align: center; }
+        .resumo-status { width: min(100%, 420px); margin: 0 auto; padding: 32px; border: 1px solid #e2e4e9; border-radius: 14px; background: #fff; color: #616775; text-align: center; }
+        @media (max-width: 480px) { .resumo-topo { min-height: 64px; gap: 10px; padding: 10px 14px; } .resumo-topo-subtitulo { display: none; } .resumo-botao { height: 42px; padding: 0 13px; font-size: 13px; } .resumo-conteudo { padding: 22px 12px 40px; } .resumo-comanda { padding: 26px 22px; } }
+        @media print {
+          html, body { width: 80mm !important; margin: 0 !important; background: #fff !important; color: #000 !important; color-scheme: light !important; }
+          .resumo-pagina { min-height: 0; padding: 0; background: #fff; }
+          .resumo-topo, .resumo-ajuda { display: none !important; }
+          .resumo-conteudo { padding: 0; }
+          .resumo-comanda { width: 74mm; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 11px/1.35 Arial, sans-serif; }
+          .resumo-comanda h1 { font-size: 16px; letter-spacing: 0; }
+          .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
+          .resumo-pedido { margin: 2mm 0; }
+          .resumo-pedido-titulo { margin-bottom: 1mm; padding-bottom: 1mm; }
+          .resumo-item { margin: 2mm 0; }
+          .resumo-secundario { font-size: 10px; }
+          .resumo-divisor { margin: 2.5mm 0; }
+          .resumo-total-final { font-size: 13px; }
+          .resumo-rodape { margin-top: 3mm; }
+        }
       `}</style>
 
-      <div className="no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-bg-soft px-4 py-3">
-        <p className="flex-1 text-sm text-muted">Resumo da comanda {numero}</p>
-        <button onClick={() => window.print()} disabled={!comanda} className="flex h-11 items-center gap-2 rounded-[10px] bg-gold px-4 text-sm font-semibold text-bg disabled:opacity-50">
-          <Printer className="h-4 w-4" /> Imprimir resumo
-        </button>
+      <div className="resumo-pagina">
+        <header className="resumo-topo no-print">
+          <div className="resumo-topo-texto">
+            <p className="resumo-topo-titulo">Resumo da comanda {numero}</p>
+            <p className="resumo-topo-subtitulo">Confira os itens e valores antes de imprimir</p>
+          </div>
+          <button onClick={() => window.print()} disabled={!comanda} className="resumo-botao">
+            <Printer className="h-4 w-4" /> Imprimir resumo
+          </button>
+        </header>
+
+        <div className="resumo-conteudo">
+          {comanda && <p className="resumo-ajuda no-print">PRÉVIA DO COMPROVANTE <span aria-hidden="true">·</span> IMPRESSORA TÉRMICA 80 MM</p>}
+          {q.isLoading && <div className="resumo-status" role="status">Carregando resumo da comanda…</div>}
+          {q.isError && <div className="resumo-status" role="alert">Não foi possível carregar esta comanda. Atualize a página e tente novamente.</div>}
+          {q.isSuccess && !comanda && <div className="resumo-status"><EmptyState titulo="Comanda não encontrada" descricao="Ela pode já ter sido paga ou cancelada." /></div>}
+          {comanda && (
+            <main className="resumo-comanda" aria-label={`Resumo da comanda ${comanda.numero}`}>
+              <p className="resumo-marca">Comprovante de consumo</p>
+              <h1>Resumo da comanda</h1>
+              <hr className="resumo-divisor" />
+              <div className="resumo-identificacao">
+                <p><b>Comanda {comanda.numero}</b></p>
+                {comanda.clienteNome && <p>Cliente: {comanda.clienteNome}</p>}
+                {comanda.mesaNumero && <p>Mesa: {comanda.mesaNumero}</p>}
+                <p>Aberta em: {new Date(comanda.abertaEm).toLocaleString("pt-BR")}</p>
+              </div>
+
+              {comanda.pedidos.flatMap((pedido) => {
+                const itens = pedido.itens.filter((item) => item.status !== "cancelado");
+                if (!itens.length) return [];
+                return [
+                  <section className="resumo-pedido" key={pedido.id}>
+                    <p className="resumo-pedido-titulo">Pedido #{pedido.numero} <span>· {formatHora(pedido.criadoEm)}</span></p>
+                    {itens.map((item) => (
+                      <div className="resumo-item" key={item.id}>
+                        <div className="resumo-linha"><span className="resumo-item-nome">{quantidade(item.quantidade, item.unidade)} {item.nome}</span><b>{formatBRL(totalItem(item))}</b></div>
+                        {item.adicionais.length > 0 && <p className="resumo-secundario">Adicionais: {item.adicionais.map((adicional) => adicional.nome).join(", ")}</p>}
+                        {item.observacao && <p className="resumo-secundario">Obs.: {item.observacao}</p>}
+                      </div>
+                    ))}
+                  </section>,
+                ];
+              })}
+
+              <hr className="resumo-divisor" />
+              <div className="resumo-totais">
+                <div className="resumo-linha"><span>Subtotal</span><span>{formatBRL(comanda.totais.subtotal)}</span></div>
+                {comanda.totais.taxaServico > 0 && <div className="resumo-linha"><span>Taxa de serviço</span><span>{formatBRL(comanda.totais.taxaServico)}</span></div>}
+                {comanda.totais.desconto > 0 && <div className="resumo-linha"><span>Desconto</span><span>− {formatBRL(comanda.totais.desconto)}</span></div>}
+                <div className="resumo-linha resumo-total-final"><b>TOTAL</b><b>{formatBRL(comanda.totais.total)}</b></div>
+                {comanda.totais.pago > 0 && <>
+                  <div className="resumo-linha"><span>Pago</span><span>{formatBRL(comanda.totais.pago)}</span></div>
+                  <div className="resumo-linha"><b>Restante</b><b>{formatBRL(comanda.totais.restante)}</b></div>
+                </>}
+              </div>
+              <hr className="resumo-divisor" />
+              <p className="resumo-rodape">Obrigado pela preferência!</p>
+            </main>
+          )}
+        </div>
       </div>
-
-      {q.isSuccess && !comanda && <EmptyState titulo="Comanda não encontrada" descricao="Ela pode já ter sido paga ou cancelada." />}
-      {comanda && (
-        <main className="resumo-comanda" aria-label={`Resumo da comanda ${comanda.numero}`}>
-          <h1>RESUMO DA COMANDA</h1>
-          <hr className="resumo-divisor" />
-          <p><b>Comanda {comanda.numero}</b></p>
-          {comanda.clienteNome && <p>Cliente: {comanda.clienteNome}</p>}
-          {comanda.mesaNumero && <p>Mesa: {comanda.mesaNumero}</p>}
-          <p>Aberta: {new Date(comanda.abertaEm).toLocaleString("pt-BR")}</p>
-          <hr className="resumo-divisor" />
-
-          {comanda.pedidos.flatMap((pedido) => {
-            const itens = pedido.itens.filter((item) => item.status !== "cancelado");
-            if (!itens.length) return [];
-            return [
-              <section key={pedido.id}>
-                <p className="resumo-secundario"><b>Pedido #{pedido.numero}</b> · {formatHora(pedido.criadoEm)}</p>
-                {itens.map((item) => (
-                  <div className="resumo-item" key={item.id}>
-                    <div className="resumo-linha"><span>{quantidade(item.quantidade, item.unidade)} {item.nome}</span><b>{formatBRL(totalItem(item))}</b></div>
-                    {item.adicionais.length > 0 && <p className="resumo-secundario">Adicionais: {item.adicionais.map((adicional) => adicional.nome).join(", ")}</p>}
-                    {item.observacao && <p className="resumo-secundario">Obs.: {item.observacao}</p>}
-                  </div>
-                ))}
-              </section>,
-            ];
-          })}
-
-          <hr className="resumo-divisor" />
-          <div className="resumo-linha"><span>Subtotal</span><span>{formatBRL(comanda.totais.subtotal)}</span></div>
-          {comanda.totais.taxaServico > 0 && <div className="resumo-linha"><span>Taxa de serviço</span><span>{formatBRL(comanda.totais.taxaServico)}</span></div>}
-          {comanda.totais.desconto > 0 && <div className="resumo-linha"><span>Desconto</span><span>− {formatBRL(comanda.totais.desconto)}</span></div>}
-          <hr className="resumo-divisor" />
-          <div className="resumo-linha"><b>TOTAL</b><b>{formatBRL(comanda.totais.total)}</b></div>
-          {comanda.totais.pago > 0 && <>
-            <div className="resumo-linha"><span>Pago</span><span>{formatBRL(comanda.totais.pago)}</span></div>
-            <div className="resumo-linha"><b>Restante</b><b>{formatBRL(comanda.totais.restante)}</b></div>
-          </>}
-          <hr className="resumo-divisor" />
-          <p style={{ textAlign: "center" }}>Obrigado pela preferência!</p>
-        </main>
-      )}
     </RoleGuard>
   );
 }
