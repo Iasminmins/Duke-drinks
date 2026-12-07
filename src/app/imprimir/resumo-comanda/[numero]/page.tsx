@@ -7,8 +7,10 @@ import { Printer } from "lucide-react";
 import { RoleGuard } from "@/components/layout/role-guard";
 import { EmptyState } from "@/components/ui/empty-state";
 import { listarComandasAtivas } from "@/services/mesas.service";
+import { getEstabelecimento } from "@/services/config.service";
 import { formatBRL, formatHora } from "@/lib/format";
 import { totalItem } from "@/lib/calc";
+import { mascaraCpfCnpj } from "@/lib/documento-brasil";
 
 const quantidade = (qtd: number, unidade?: string) => unidade?.toLowerCase() === "kg"
   ? `${Number(qtd).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`
@@ -30,6 +32,10 @@ function imprimirComprovante(comprovante: HTMLElement | null) {
     .resumo-medicao .resumo-linha > :first-child { min-width: 0; overflow-wrap: anywhere; }
     .resumo-medicao .resumo-linha > :last-child { min-width: 0; white-space: nowrap; text-align: right; }
     .resumo-medicao .resumo-comanda h1 { font-size: 17px; letter-spacing: 0; }
+    .resumo-medicao .resumo-loja { margin: 0 0 3mm; }
+    .resumo-medicao .resumo-logo { width: 28mm; height: 12mm; }
+    .resumo-medicao .resumo-loja-nome { font-size: 14px; }
+    .resumo-medicao .resumo-loja-dados { font-size: 10px; }
     .resumo-medicao .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
     .resumo-medicao .resumo-pedido { margin: 2mm 0; }
     .resumo-medicao .resumo-pedido-titulo { margin-bottom: 1mm; padding-bottom: 1mm; }
@@ -63,16 +69,18 @@ function imprimirComprovante(comprovante: HTMLElement | null) {
 export default function ImprimirResumoComanda() {
   const { numero } = useParams<{ numero: string }>();
   const q = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
+  const estabelecimentoQ = useQuery({ queryKey: ["estabelecimento"], queryFn: getEstabelecimento });
+  const estabelecimento = estabelecimentoQ.data;
   const comanda = q.data?.find((item) => item.numero === Number(numero));
   const impresso = useRef(false);
   const comprovanteRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!comanda || impresso.current) return;
+    if (!comanda || estabelecimentoQ.isLoading || impresso.current) return;
     impresso.current = true;
     const timer = window.setTimeout(() => imprimirComprovante(comprovanteRef.current), 250);
     return () => window.clearTimeout(timer);
-  }, [comanda]);
+  }, [comanda, estabelecimentoQ.isLoading]);
 
   return (
     <RoleGuard papeis={["admin", "garcom", "caixa"]}>
@@ -90,6 +98,10 @@ export default function ImprimirResumoComanda() {
         .resumo-ajuda { margin: 0 auto 14px; color: #737986; font-size: 12px; text-align: center; }
         .resumo-comanda { box-sizing: border-box; width: min(100%, 420px); margin: 0 auto; padding: 32px 34px; border: 1px solid #e8e8e8; border-radius: 4px; color: #171717; background: #fff; box-shadow: 0 18px 55px rgba(20,24,35,.12), 0 2px 8px rgba(20,24,35,.05); font: 14px/1.45 Arial, sans-serif; }
         .resumo-marca { margin: 0 0 4px; color: #777; font-size: 10px; font-weight: 700; letter-spacing: .15em; text-align: center; text-transform: uppercase; }
+        .resumo-loja { margin: 0 0 12px; text-align: center; }
+        .resumo-logo { display: block; width: 112px; height: 48px; margin: 0 auto 7px; object-fit: contain; filter: grayscale(1); }
+        .resumo-loja-nome { margin: 0; font-size: 17px; font-weight: 800; line-height: 1.2; text-transform: uppercase; overflow-wrap: anywhere; }
+        .resumo-loja-dados { margin: 3px 0 0; color: #4d4d4d; font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
         .resumo-comanda h1 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.035em; text-align: center; }
         .resumo-identificacao { margin: 18px 0; padding: 13px 14px; border-radius: 9px; background: #f6f6f6; }
         .resumo-identificacao p { margin: 3px 0; }
@@ -114,6 +126,10 @@ export default function ImprimirResumoComanda() {
           .resumo-conteudo { height: auto !important; min-height: 0 !important; margin: 0; padding: 0; }
           .resumo-comanda { width: 44mm; height: auto !important; min-height: 0 !important; margin: 0 auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 12px/1.4 Arial, sans-serif; }
           .resumo-comanda h1 { font-size: 17px; letter-spacing: 0; }
+          .resumo-loja { margin: 0 0 3mm; }
+          .resumo-logo { width: 28mm; height: 12mm; margin-bottom: 1mm; }
+          .resumo-loja-nome { font-size: 14px; }
+          .resumo-loja-dados { font-size: 10px; }
           .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
           .resumo-pedido { margin: 2mm 0; }
           .resumo-pedido-titulo { margin-bottom: 1mm; padding-bottom: 1mm; }
@@ -143,6 +159,13 @@ export default function ImprimirResumoComanda() {
           {q.isSuccess && !comanda && <div className="resumo-status"><EmptyState titulo="Comanda não encontrada" descricao="Ela pode já ter sido paga ou cancelada." /></div>}
           {comanda && (
             <main ref={comprovanteRef} className="resumo-comanda" aria-label={`Resumo da comanda ${comanda.numero}`}>
+              <div className="resumo-loja">
+                {estabelecimento?.logoUrl && <img className="resumo-logo" src={estabelecimento.logoUrl} alt="" />}
+                {estabelecimento?.nome && <p className="resumo-loja-nome">{estabelecimento.nome}</p>}
+                {estabelecimento?.endereco?.trim() && <p className="resumo-loja-dados">{estabelecimento.endereco}</p>}
+                {estabelecimento?.fiscalCnpj && <p className="resumo-loja-dados">CNPJ: {mascaraCpfCnpj(estabelecimento.fiscalCnpj)}</p>}
+                {estabelecimento?.fiscalIe && <p className="resumo-loja-dados">IE: {estabelecimento.fiscalIe}</p>}
+              </div>
               <p className="resumo-marca">Comprovante de consumo</p>
               <h1>Resumo da comanda</h1>
               <hr className="resumo-divisor" />
@@ -182,7 +205,7 @@ export default function ImprimirResumoComanda() {
                 </>}
               </div>
               <hr className="resumo-divisor" />
-              <p className="resumo-rodape">Obrigado pela preferência!</p>
+              <p className="resumo-rodape">Obrigado pela preferência!<br /><b>Documento não fiscal</b></p>
             </main>
           )}
         </div>
