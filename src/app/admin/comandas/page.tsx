@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Plus, Printer, X } from "lucide-react";
+import { FileText, Plus, Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,17 +12,22 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/layout/page-header";
-import { adicionarCartoes, listarCartoes, removerCartao, type Cartao } from "@/services/mesas.service";
+import { adicionarCartoes, listarCartoes, listarComandasAtivas, removerCartao, type Cartao } from "@/services/mesas.service";
 import { mensagemErro } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { formatBRL, formatHora } from "@/lib/format";
+import { totalItem } from "@/lib/calc";
 
 /** Cadastro dos cartões físicos com número e QR fixo; as comandas abertas ficam em Caixa → Comandas. */
 export default function ComandasAdmin() {
   const q = useQuery({ queryKey: ["cartoes"], queryFn: listarCartoes });
+  const comandasQ = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
   const cartoes = q.data ?? [];
   const emUso = cartoes.filter((c) => c.emUso).length;
   const [faixa, setFaixa] = useState<{ de: string; ate: string } | null>(null);
   const [apagar, setApagar] = useState<Cartao | null>(null);
+  const [cartaoSelecionado, setCartaoSelecionado] = useState<Cartao | null>(null);
+  const comandaSelecionada = comandasQ.data?.find((c) => c.numero === cartaoSelecionado?.numero);
 
   const novaFaixa = () => {
     const prox = (Math.max(0, ...cartoes.map((c) => c.numero)) || 0) + 1;
@@ -109,10 +114,12 @@ export default function ComandasAdmin() {
                 c.emUso ? "border-gold/60 bg-gold-soft" : "border-line bg-surface",
               )}
             >
-              <p className={cn("font-display text-3xl leading-none", c.emUso && "text-gold")}>{c.numero}</p>
-              <p className="mt-1 truncate text-xs text-muted" title={c.clienteNome}>
-                {c.emUso ? c.clienteNome || "em uso" : "livre"}
-              </p>
+              <button type="button" onClick={() => setCartaoSelecionado(c)} className="w-full rounded-md py-1 text-center outline-none focus-visible:ring-2 focus-visible:ring-gold" aria-label={`Ver resumo do cartão ${c.numero}${c.emUso ? `, ${c.clienteNome || "em uso"}` : ", livre"}`}>
+                <p className={cn("font-display text-3xl leading-none", c.emUso && "text-gold")}>{c.numero}</p>
+                <p className="mt-1 truncate text-xs text-muted" title={c.clienteNome}>
+                  {c.emUso ? c.clienteNome || "em uso" : "livre"}
+                </p>
+              </button>
               {!c.emUso && (
                 <button
                   onClick={() => setApagar(c)}
@@ -156,6 +163,55 @@ export default function ComandasAdmin() {
           )}
         </Dialog>
       )}
+
+      <Dialog
+        open={!!cartaoSelecionado}
+        onClose={() => setCartaoSelecionado(null)}
+        titulo={`Comanda ${cartaoSelecionado?.numero ?? ""}`}
+        descricao={comandaSelecionada?.clienteNome ? `Resumo do consumo de ${comandaSelecionada.clienteNome}.` : cartaoSelecionado?.emUso ? "Resumo do consumo deste cartão." : "Este cartão está livre no momento."}
+        largura="lg"
+      >
+        <div className="space-y-4">
+          {comandasQ.isLoading && <p className="text-sm text-muted">Carregando resumo da comanda…</p>}
+          {!comandasQ.isLoading && comandaSelecionada && <>
+            <div className="max-h-[50vh] space-y-3 overflow-y-auto">
+              {comandaSelecionada.pedidos.map((pedido) => {
+                const itens = pedido.itens.filter((item) => item.status !== "cancelado");
+                if (!itens.length) return null;
+                return <section key={pedido.id} className="rounded-lg border border-line p-3">
+                  <p className="mb-2 text-xs text-muted">Pedido #{pedido.numero} · {formatHora(pedido.criadoEm)}</p>
+                  <ul className="space-y-2">
+                    {itens.map((item) => <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                      <div>
+                        <p>{item.unidade?.toLowerCase() === "kg" ? `${Number(item.quantidade).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg` : `${item.quantidade}×`} {item.nome}</p>
+                        {item.adicionais.length > 0 && <p className="text-xs text-muted">Adicionais: {item.adicionais.map((a) => a.nome).join(", ")}</p>}
+                        {item.observacao && <p className="text-xs text-muted">Obs.: {item.observacao}</p>}
+                      </div>
+                      <b className="shrink-0">{formatBRL(totalItem(item))}</b>
+                    </li>)}
+                  </ul>
+                </section>;
+              })}
+            </div>
+            <div className="space-y-1 border-t border-line pt-3 text-sm">
+              <div className="flex justify-between"><span>Subtotal</span><span>{formatBRL(comandaSelecionada.totais.subtotal)}</span></div>
+              {comandaSelecionada.totais.taxaServico > 0 && <div className="flex justify-between"><span>Taxa de serviço</span><span>{formatBRL(comandaSelecionada.totais.taxaServico)}</span></div>}
+              {comandaSelecionada.totais.desconto > 0 && <div className="flex justify-between"><span>Desconto</span><span>− {formatBRL(comandaSelecionada.totais.desconto)}</span></div>}
+              <div className="flex justify-between border-t border-line pt-2 text-base font-bold"><span>Total</span><span>{formatBRL(comandaSelecionada.totais.total)}</span></div>
+              {comandaSelecionada.totais.pago > 0 && <div className="flex justify-between"><span>Pago · restante</span><span>{formatBRL(comandaSelecionada.totais.pago)} · {formatBRL(comandaSelecionada.totais.restante)}</span></div>}
+            </div>
+          </>}
+          {!comandasQ.isLoading && cartaoSelecionado?.emUso && !comandaSelecionada && <p className="text-sm text-muted">Não encontrei uma comanda ativa vinculada a este cartão.</p>}
+          <div className="flex flex-col-reverse gap-2 border-t border-line pt-3 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => cartaoSelecionado && window.open(`/imprimir/comanda/${cartaoSelecionado.numero}`, "_blank", "noopener,noreferrer")} disabled={!cartaoSelecionado}>
+              <Printer className="h-4 w-4" /> Imprimir cartão com QR
+            </Button>
+            <Button onClick={() => cartaoSelecionado && window.open(`/imprimir/resumo-comanda/${cartaoSelecionado.numero}`, "_blank", "noopener,noreferrer")} disabled={!comandaSelecionada}>
+              <FileText className="h-4 w-4" /> Imprimir resumo
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       <ConfirmDialog
         open={!!apagar}

@@ -234,8 +234,8 @@ export default function ComandaDetalhe() {
           <Button size="sm" variant="secondary" onClick={enviarWhatsApp} disabled={!c}>
             <MessageCircle className="h-4 w-4" /> Enviar resumo
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => window.open(`/imprimir/comanda/${cmd.numero}`, "_blank")}>
-            <Printer className="h-4 w-4" /> Imprimir
+          <Button size="sm" variant="secondary" onClick={() => window.open(`/imprimir/resumo-comanda/${cmd.numero}`, "_blank")}>
+            <Printer className="h-4 w-4" /> Imprimir resumo
           </Button>
         </div>
       </Card>
