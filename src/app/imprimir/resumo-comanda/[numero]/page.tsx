@@ -14,23 +14,67 @@ const quantidade = (qtd: number, unidade?: string) => unidade?.toLowerCase() ===
   ? `${Number(qtd).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`
   : `${Number(qtd).toLocaleString("pt-BR", { maximumFractionDigits: 3 })}×`;
 
+function imprimirComprovante(comprovante: HTMLElement | null) {
+  if (!comprovante) return;
+
+  const medicao = document.createElement("div");
+  medicao.className = "resumo-medicao";
+  const copia = comprovante.cloneNode(true) as HTMLElement;
+  medicao.appendChild(copia);
+
+  const estiloMedicao = document.createElement("style");
+  estiloMedicao.textContent = `
+    .resumo-medicao { position: fixed; top: 0; left: -10000px; width: 58mm; visibility: hidden; }
+    .resumo-medicao .resumo-comanda { box-sizing: border-box; width: 48mm; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 11px/1.35 Arial, sans-serif; }
+    .resumo-medicao .resumo-comanda h1 { font-size: 16px; letter-spacing: 0; }
+    .resumo-medicao .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
+    .resumo-medicao .resumo-pedido { margin: 2mm 0; }
+    .resumo-medicao .resumo-pedido-titulo { margin-bottom: 1mm; padding-bottom: 1mm; }
+    .resumo-medicao .resumo-item { margin: 2mm 0; }
+    .resumo-medicao .resumo-secundario { font-size: 10px; }
+    .resumo-medicao .resumo-divisor { margin: 2.5mm 0; }
+    .resumo-medicao .resumo-total-final { font-size: 13px; }
+    .resumo-medicao .resumo-rodape { margin-top: 3mm; }
+  `;
+  document.head.appendChild(estiloMedicao);
+  document.body.appendChild(medicao);
+
+  const alturaPx = copia.getBoundingClientRect().height;
+  const alturaMm = Math.max(35, Math.ceil((alturaPx * 25.4) / 96) + 2);
+  medicao.remove();
+  estiloMedicao.remove();
+
+  const estiloPagina = document.createElement("style");
+  estiloPagina.dataset.resumoPagina = "dinamica";
+  estiloPagina.textContent = `@page { size: 58mm ${alturaMm}mm; margin: 0; }`;
+  document.head.appendChild(estiloPagina);
+
+  const limparEstiloPagina = () => {
+    estiloPagina.remove();
+    window.removeEventListener("afterprint", limparEstiloPagina);
+  };
+  window.addEventListener("afterprint", limparEstiloPagina, { once: true });
+  window.requestAnimationFrame(() => window.print());
+}
+
 export default function ImprimirResumoComanda() {
   const { numero } = useParams<{ numero: string }>();
   const q = useQuery({ queryKey: ["comandas-ativas"], queryFn: listarComandasAtivas });
   const comanda = q.data?.find((item) => item.numero === Number(numero));
   const impresso = useRef(false);
+  const comprovanteRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!comanda || impresso.current) return;
     impresso.current = true;
-    const timer = window.setTimeout(() => window.print(), 250);
+    const timer = window.setTimeout(() => imprimirComprovante(comprovanteRef.current), 250);
     return () => window.clearTimeout(timer);
   }, [comanda]);
 
   return (
     <RoleGuard papeis={["admin", "garcom", "caixa"]}>
       <style>{`
-        @page { size: 80mm auto; margin: 3mm; }
+        @page { size: auto; margin: 0; }
         .resumo-pagina { min-height: 100vh; background: #f2f3f5; color: #17191f; }
         .resumo-topo { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 12px clamp(16px, 4vw, 48px); border-bottom: 1px solid #e2e4e9; background: rgba(255,255,255,.94); backdrop-filter: blur(12px); }
         .resumo-topo-texto { flex: 1; }
@@ -60,11 +104,11 @@ export default function ImprimirResumoComanda() {
         .resumo-status { width: min(100%, 420px); margin: 0 auto; padding: 32px; border: 1px solid #e2e4e9; border-radius: 14px; background: #fff; color: #616775; text-align: center; }
         @media (max-width: 480px) { .resumo-topo { min-height: 64px; gap: 10px; padding: 10px 14px; } .resumo-topo-subtitulo { display: none; } .resumo-botao { height: 42px; padding: 0 13px; font-size: 13px; } .resumo-conteudo { padding: 22px 12px 40px; } .resumo-comanda { padding: 26px 22px; } }
         @media print {
-          html, body { width: 80mm !important; margin: 0 !important; background: #fff !important; color: #000 !important; color-scheme: light !important; }
-          .resumo-pagina { min-height: 0; padding: 0; background: #fff; }
+          html, body { width: 58mm !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; color-scheme: light !important; }
+          .resumo-pagina { min-height: 0 !important; height: auto !important; padding: 0; background: #fff; }
           .resumo-topo, .resumo-ajuda { display: none !important; }
-          .resumo-conteudo { padding: 0; }
-          .resumo-comanda { width: 74mm; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 11px/1.35 Arial, sans-serif; }
+          .resumo-conteudo { height: auto !important; min-height: 0 !important; margin: 0; padding: 0; }
+          .resumo-comanda { width: 48mm; height: auto !important; min-height: 0 !important; margin: 0 auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 11px/1.35 Arial, sans-serif; }
           .resumo-comanda h1 { font-size: 16px; letter-spacing: 0; }
           .resumo-identificacao { margin: 2mm 0; padding: 0; border-radius: 0; background: #fff; }
           .resumo-pedido { margin: 2mm 0; }
@@ -83,18 +127,18 @@ export default function ImprimirResumoComanda() {
             <p className="resumo-topo-titulo">Resumo da comanda {numero}</p>
             <p className="resumo-topo-subtitulo">Confira os itens e valores antes de imprimir</p>
           </div>
-          <button onClick={() => window.print()} disabled={!comanda} className="resumo-botao">
+          <button onClick={() => imprimirComprovante(comprovanteRef.current)} disabled={!comanda} className="resumo-botao">
             <Printer className="h-4 w-4" /> Imprimir resumo
           </button>
         </header>
 
         <div className="resumo-conteudo">
-          {comanda && <p className="resumo-ajuda no-print">PRÉVIA DO COMPROVANTE <span aria-hidden="true">·</span> IMPRESSORA TÉRMICA 80 MM</p>}
+          {comanda && <p className="resumo-ajuda no-print">PRÉVIA DO COMPROVANTE <span aria-hidden="true">·</span> IMPRESSORA TÉRMICA 58 MM</p>}
           {q.isLoading && <div className="resumo-status" role="status">Carregando resumo da comanda…</div>}
           {q.isError && <div className="resumo-status" role="alert">Não foi possível carregar esta comanda. Atualize a página e tente novamente.</div>}
           {q.isSuccess && !comanda && <div className="resumo-status"><EmptyState titulo="Comanda não encontrada" descricao="Ela pode já ter sido paga ou cancelada." /></div>}
           {comanda && (
-            <main className="resumo-comanda" aria-label={`Resumo da comanda ${comanda.numero}`}>
+            <main ref={comprovanteRef} className="resumo-comanda" aria-label={`Resumo da comanda ${comanda.numero}`}>
               <p className="resumo-marca">Comprovante de consumo</p>
               <h1>Resumo da comanda</h1>
               <hr className="resumo-divisor" />
