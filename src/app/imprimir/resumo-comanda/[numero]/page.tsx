@@ -117,6 +117,7 @@ export default function ImprimirResumoComanda() {
         .resumo-totais { display: grid; gap: 7px; }
         .resumo-total-final { margin-top: 2px; font-size: 17px; }
         .resumo-rodape { margin: 18px 0 0; color: #555; font-size: 11px; text-align: center; }
+        .resumo-comanda, .resumo-comanda * { color: #000; }
         .resumo-status { width: min(100%, 420px); margin: 0 auto; padding: 32px; border: 1px solid #e2e4e9; border-radius: 14px; background: #fff; color: #616775; text-align: center; }
         @media (max-width: 480px) { .resumo-topo { min-height: 64px; gap: 10px; padding: 10px 14px; } .resumo-topo-subtitulo { display: none; } .resumo-botao { height: 42px; padding: 0 13px; font-size: 13px; } .resumo-conteudo { padding: 22px 12px 40px; } .resumo-comanda { padding: 26px 22px; } }
         @media print {
@@ -125,6 +126,7 @@ export default function ImprimirResumoComanda() {
           .resumo-topo, .resumo-ajuda { display: none !important; }
           .resumo-conteudo { height: auto !important; min-height: 0 !important; margin: 0; padding: 0; }
           .resumo-comanda { width: 44mm; height: auto !important; min-height: 0 !important; margin: 0 auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; font: 12px/1.4 Arial, sans-serif; }
+          .resumo-comanda, .resumo-comanda * { color: #000 !important; }
           .resumo-comanda h1 { font-size: 17px; letter-spacing: 0; }
           .resumo-loja { margin: 0 0 3mm; }
           .resumo-logo { width: 28mm; height: 12mm; margin-bottom: 1mm; }
