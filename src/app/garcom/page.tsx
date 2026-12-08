@@ -155,7 +155,7 @@ export default function ComandasPage() {
               </span>
               <span className="flex flex-col items-end gap-1">
                 <span className="font-semibold tabular-nums">{formatBRL(somenteLeitura ? c.totais.pago : c.totais.total)}</span>
-                {somenteLeitura ? <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">Fechada</span> : chamando(c) ? <BellRing className="h-4 w-4 text-danger-fg" /> : conta(c) ? <Receipt className="h-4 w-4 text-gold" /> : null}
+                {somenteLeitura ? <span className="rounded-full bg-red-soft px-2 py-0.5 text-xs text-danger-fg">Fechada</span> : chamando(c) ? <BellRing className="h-4 w-4 text-danger-fg" /> : conta(c) ? <Receipt className="h-4 w-4 text-gold" /> : null}
               </span>
             </>
           );
@@ -163,7 +163,7 @@ export default function ComandasPage() {
             <li key={c.id}>
               <div className={cn(
                 "flex items-center rounded-card border-2",
-                somenteLeitura ? "border-line bg-surface" : chamando(c) ? "animate-pulse border-red bg-red-soft" : conta(c) ? "border-gold bg-gold-soft" : "border-ok/40 bg-ok-soft",
+                somenteLeitura ? "border-red/40 bg-red-soft" : chamando(c) ? "animate-pulse border-red bg-red-soft" : conta(c) ? "border-gold bg-gold-soft" : "border-ok/60 bg-ok/20",
               )}>
                 {somenteLeitura ? <div className="flex min-w-0 flex-1 items-center gap-3 p-3">{conteudo}</div> : <>
                   <Link href={`/garcom/comanda/${c.numero}`} className="flex min-w-0 flex-1 items-center gap-3 p-3 transition-transform active:scale-[0.98]">{conteudo}</Link>
