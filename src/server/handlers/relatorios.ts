@@ -42,22 +42,20 @@ export async function getResumoDashboard(ctx: Ctx, de?: string, ate?: string, ag
     [inicio, fim],
   );
 
-  const itensPorPeriodoCategoria = await query<{ periodo: string; categoria: string; quantidade: number }>(
-    `select periodo, categoria, sum(quantidade)::numeric as quantidade from (
+  const itensPorPeriodoProduto = await query<{ periodo: string; produto: string; quantidade: number }>(
+    `select periodo, produto, sum(quantidade)::numeric as quantidade from (
        select case when $3='ano' then to_char((c.fechada_em at time zone 'America/Sao_Paulo'), 'MM/YYYY')
                    else to_char((c.fechada_em at time zone 'America/Sao_Paulo')::date, 'DD/MM') end as periodo,
-              ca.nome as categoria, i.quantidade::numeric as quantidade, c.fechada_em as ocorrido_em
+              i.nome as produto, i.quantidade::numeric as quantidade, c.fechada_em as ocorrido_em
          from itens_pedido i join pedidos p on p.id=i.pedido_id join comandas c on c.id=p.comanda_id
-         join produtos pr on pr.id=i.produto_id join categorias ca on ca.id=pr.categoria_id
          where c.status='fechada' and (c.fechada_em at time zone 'America/Sao_Paulo')::date between $1::date and $2::date and i.status <> 'cancelado'
        union all
        select case when $3='ano' then to_char((v.criado_em at time zone 'America/Sao_Paulo'), 'MM/YYYY')
                    else to_char((v.criado_em at time zone 'America/Sao_Paulo')::date, 'DD/MM') end as periodo,
-              ca.nome as categoria, i.quantidade::numeric as quantidade, v.criado_em as ocorrido_em
+              i.nome as produto, i.quantidade::numeric as quantidade, v.criado_em as ocorrido_em
          from itens_venda_balcao i join vendas_balcao v on v.id=i.venda_id
-         join produtos pr on pr.id=i.produto_id join categorias ca on ca.id=pr.categoria_id
          where (v.criado_em at time zone 'America/Sao_Paulo')::date between $1::date and $2::date and v.status='concluida'
-     ) itens group by periodo, categoria order by min(ocorrido_em), categoria`,
+     ) itens group by periodo, produto order by min(ocorrido_em), produto`,
     [inicio, fim, bucket],
   );
   const abertas = await um<{ n: number }>(
@@ -93,7 +91,7 @@ export async function getResumoDashboard(ctx: Ctx, de?: string, ate?: string, ag
     comandasFechadas: Number(fechadas?.n ?? 0),
     comandasAbertas: abertas?.n ?? 0,
     maisVendidos: vendidos.map((v) => ({ nome: v.nome, quantidade: v.quantidade, total: round2(v.total) })),
-    itensPorPeriodoCategoria: itensPorPeriodoCategoria.map((v) => ({ periodo: v.periodo, categoria: v.categoria, quantidade: Number(v.quantidade) })),
+    itensPorPeriodoProduto: itensPorPeriodoProduto.map((v) => ({ periodo: v.periodo, produto: v.produto, quantidade: Number(v.quantidade) })),
     porHora,
     pedidosDelivery: pedidosDelivery?.quantidade ?? 0,
     faturamentoDelivery: round2(pedidosDelivery?.total ?? 0),

@@ -42,11 +42,17 @@ export default function Dashboard() {
   const d = q.data;
   const maxVendido = Math.max(1, ...(d?.maisVendidos.map((m) => m.quantidade) ?? [1]));
   const totalForma = d?.porForma.reduce((s, f) => s + f.total, 0) || 1;
-  const categorias = [...new Set(d?.itensPorPeriodoCategoria.map((item) => item.categoria) ?? [])];
-  const totalItens = d?.itensPorPeriodoCategoria.reduce((s, item) => s + item.quantidade, 0) ?? 0;
-  const itensAgrupados = d?.itensPorPeriodoCategoria.reduce<Record<string, { periodo: string; [categoria: string]: number | string }>>((grupos, item) => {
+  const totalItens = d?.itensPorPeriodoProduto.reduce((s, item) => s + item.quantidade, 0) ?? 0;
+  const totaisPorProduto = d?.itensPorPeriodoProduto.reduce<Record<string, number>>((totais, item) => {
+    totais[item.produto] = (totais[item.produto] ?? 0) + item.quantidade;
+    return totais;
+  }, {});
+  const produtosDestaque = Object.entries(totaisPorProduto ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([nome]) => nome);
+  const seriesProdutos = [...produtosDestaque, ...(Object.keys(totaisPorProduto ?? {}).length > produtosDestaque.length ? ["Outros produtos"] : [])];
+  const itensAgrupados = d?.itensPorPeriodoProduto.reduce<Record<string, { periodo: string; [produto: string]: number | string }>>((grupos, item) => {
     grupos[item.periodo] ??= { periodo: item.periodo };
-    grupos[item.periodo][item.categoria] = item.quantidade;
+    const produto = produtosDestaque.includes(item.produto) ? item.produto : "Outros produtos";
+    grupos[item.periodo][produto] = Number(grupos[item.periodo][produto] ?? 0) + item.quantidade;
     return grupos;
   }, {});
 
@@ -127,9 +133,9 @@ export default function Dashboard() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle>{modo === "ano" ? "Itens vendidos por mês e categoria" : "Itens vendidos por dia e categoria"}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{modo === "ano" ? "Produtos vendidos por mês" : "Produtos vendidos por dia"}</CardTitle></CardHeader>
         <div className="h-80 p-4">
-          {!d ? <Skeleton className="h-full w-full" /> : categorias.length === 0 ? <EmptyState compacto titulo="Sem itens vendidos no período" /> : (
+          {!d ? <Skeleton className="h-full w-full" /> : seriesProdutos.length === 0 ? <EmptyState compacto titulo="Sem produtos vendidos no período" /> : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={Object.values(itensAgrupados ?? {})} margin={{ left: 0, right: 8, top: 8 }}>
                 <CartesianGrid vertical={false} stroke="var(--color-line)" strokeDasharray="3 3" />
@@ -137,7 +143,7 @@ export default function Dashboard() {
                 <YAxis tick={{ fill: "var(--color-muted)", fontSize: 12 }} axisLine={false} tickLine={false} allowDecimals />
                 <Tooltip cursor={{ fill: "var(--color-gold-soft)" }} contentStyle={{ background: "var(--color-bg-soft)", border: "1px solid var(--color-line)", borderRadius: 10, color: "var(--color-cream)" }} formatter={(v, name) => [Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 }), name]} />
                 <Legend />
-                {categorias.map((categoria, i) => <Bar key={categoria} dataKey={categoria} stackId="itens" fill={["var(--color-gold)", "#c8102e", "#557c61", "#596579", "#b47741"][i % 5]} radius={i === categorias.length - 1 ? [4, 4, 0, 0] : undefined} />)}
+                {seriesProdutos.map((produto, i) => <Bar key={produto} dataKey={produto} stackId="itens" fill={["var(--color-gold)", "#c8102e", "#557c61", "#596579", "#b47741", "#8290a3"][i % 6]} radius={i === seriesProdutos.length - 1 ? [4, 4, 0, 0] : undefined} />)}
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -145,7 +151,7 @@ export default function Dashboard() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Mais vendidos</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Produtos mais vendidos</CardTitle></CardHeader>
         {!d ? (
           <div className="p-4"><Skeleton className="h-48 w-full" /></div>
         ) : d.maisVendidos.length === 0 ? (
