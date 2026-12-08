@@ -89,6 +89,7 @@ export function ClienteDialog({
       >
         {abrindo && clientes && clientes.length > 0 && <BuscaCliente
           clientes={clientes}
+          rotulo="Puxar cliente que já veio"
           onSelecionar={(cliente) => { setNome(cliente.nome); setCelular(formatarCelular(cliente.celular)); }}
         />}
         <Field label="Nome do cliente" htmlFor="cmd-nome" erro={nome.length > 0 && nome.trim().length < 2 ? "Informe pelo menos 2 caracteres" : undefined}>

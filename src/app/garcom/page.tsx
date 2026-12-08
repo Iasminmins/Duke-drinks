@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ClienteDialog } from "@/components/garcom/cliente-dialog";
 import { listarClientesDelivery } from "@/services/pedidos.service";
 import { getEstabelecimento } from "@/services/config.service";
-import { abrirComanda, listarCartoes, listarComandasAtendimento, listarMesas } from "@/services/mesas.service";
+import { abrirComanda, listarCartoes, listarClientesHistorico, listarComandasAtendimento, listarMesas } from "@/services/mesas.service";
 import { cancelarComanda } from "@/services/comandas.service";
 import { useNow } from "@/hooks/useNow";
 import { formatBRL, tempoDesde } from "@/lib/format";
@@ -49,6 +49,7 @@ export default function ComandasPage() {
   const deliveryAtivo = !!estQ.data && estQ.data.modulos?.delivery === true;
   const q = useQuery({ queryKey: ["comandas-atendimento"], queryFn: listarComandasAtendimento, refetchInterval: 5_000 });
   const clientesQ = useQuery({ queryKey: ["clientes-delivery"], queryFn: listarClientesDelivery, enabled: abrir && deliveryAtivo });
+  const clientesHistoricoQ = useQuery({ queryKey: ["clientes-comanda-historico"], queryFn: listarClientesHistorico, enabled: abrir });
   const mesasQ = useQuery({ queryKey: ["mesas"], queryFn: listarMesas });
   const cartoesQ = useQuery({ queryKey: ["cartoes"], queryFn: listarCartoes });
 
@@ -82,6 +83,10 @@ export default function ComandasPage() {
   });
 
   const todas = q.data ?? [];
+  const clientesParaBuscar = [...new Map([
+    ...(clientesHistoricoQ.data ?? []).map((cliente) => ({ ...cliente, endereco: "", observacao: "", atualizadoEm: "" })),
+    ...(clientesQ.data ?? []),
+  ].map((cliente) => [cliente.celular.replace(/\D/g, "") || cliente.nome.trim().toLocaleLowerCase("pt-BR"), cliente])).values()];
   const totalFechadas = todas.filter(fechada).length;
   const termo = busca.trim().toLowerCase();
   const lista = todas
@@ -196,7 +201,7 @@ export default function ComandasPage() {
         mesas={mesasQ.data ?? []}
         cartoes={cartoesQ.data ?? []}
         celularObrigatorio={estQ.data?.celularObrigatorioComanda ?? true}
-        clientes={clientesQ.data ?? []}
+        clientes={clientesParaBuscar}
         onSalvar={(nome, celular, o) => nova.mutate({ nome, celular, mesaId: o.mesaId, numero: o.numero })}
       />
 

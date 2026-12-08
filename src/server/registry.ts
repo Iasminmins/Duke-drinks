@@ -53,6 +53,7 @@ export const REGISTRO: Record<string, H> = {
   listarComandasAtivas: mesas.listarComandasAtivas,
   listarComandasAtendimento: mesas.listarComandasAtendimento,
   listarMesas: mesas.listarMesas,
+  listarClientesHistorico: mesas.listarClientesHistorico,
   entrarPorQr: mesas.entrarPorQr,
   abrirComanda: mesas.abrirComanda,
   listarCartoes: mesas.listarCartoes,

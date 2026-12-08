@@ -15,6 +15,16 @@ export function listarMesas(): Promise<Mesa[]> {
   return rpc("listarMesas");
 }
 
+export interface ClienteHistorico {
+  id: string;
+  nome: string;
+  celular: string;
+}
+
+export function listarClientesHistorico(): Promise<ClienteHistorico[]> {
+  return rpc("listarClientesHistorico");
+}
+
 export interface ComandaPublica {
   id: string;
   numero: number;

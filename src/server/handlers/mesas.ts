@@ -36,6 +36,25 @@ export async function listarMesas(ctx: Ctx): Promise<Mesa[]> {
   return query<Mesa>(`${MESA_SQL} order by numero`);
 }
 
+/** Clientes de comandas encerradas, para reaproveitar nome e celular ao abrir outra. */
+export async function listarClientesHistorico(ctx: Ctx): Promise<Array<{ id: string; nome: string; celular: string }>> {
+  exigir(ctx, "admin", "garcom", "caixa");
+  return query(
+    `with clientes as (
+       select id, trim(cliente_nome) as nome, cliente_celular as celular, fechada_em,
+              coalesce(nullif(regexp_replace(coalesce(cliente_celular, ''), '[^0-9]', '', 'g'), ''), lower(trim(cliente_nome))) as chave
+         from comandas
+        where status='fechada' and length(trim(coalesce(cliente_nome, ''))) >= 2
+     ), ordenados as (
+       select id, nome, celular, fechada_em,
+              row_number() over (partition by chave order by fechada_em desc nulls last, id) as posicao
+         from clientes
+     )
+     select id, nome, celular from ordenados
+      where posicao=1 order by fechada_em desc nulls last, nome limit 500`,
+  );
+}
+
 /** o cliente escaneou o QR: devolve a comanda dele (o token é o segredo) */
 export async function entrarPorQr(ctx: Ctx, token: string): Promise<ComandaPublica> {
   const chave = `qr:${ctx.ip}`;
