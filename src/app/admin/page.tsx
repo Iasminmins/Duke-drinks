@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ClipboardCheck, ClipboardList, Receipt, TrendingUp, ScanBarcode, Truck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,6 +42,13 @@ export default function Dashboard() {
   const d = q.data;
   const maxVendido = Math.max(1, ...(d?.maisVendidos.map((m) => m.quantidade) ?? [1]));
   const totalForma = d?.porForma.reduce((s, f) => s + f.total, 0) || 1;
+  const categorias = [...new Set(d?.itensPorPeriodoCategoria.map((item) => item.categoria) ?? [])];
+  const totalItens = d?.itensPorPeriodoCategoria.reduce((s, item) => s + item.quantidade, 0) ?? 0;
+  const itensAgrupados = d?.itensPorPeriodoCategoria.reduce<Record<string, { periodo: string; [categoria: string]: number | string }>>((grupos, item) => {
+    grupos[item.periodo] ??= { periodo: item.periodo };
+    grupos[item.periodo][item.categoria] = item.quantidade;
+    return grupos;
+  }, {});
 
   return (
     <div className="space-y-6">
@@ -61,9 +68,10 @@ export default function Dashboard() {
         </div>
       </div>
       {aba === "geral" && <>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Kpi icon={TrendingUp} label="Faturamento do período" valor={d && formatBRL(d.faturamentoDia)} destaque />
         <Kpi icon={Receipt} label="Ticket médio" valor={d && formatBRL(d.ticketMedio)} />
+        <Kpi icon={ClipboardList} label="Itens vendidos" valor={d && totalItens.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} />
         <Kpi icon={ClipboardCheck} label="Comandas fechadas" valor={d && String(d.comandasFechadas)} />
         <Kpi icon={ClipboardList} label="Comandas abertas agora" valor={d && String(d.comandasAbertas)} />
       </div>
@@ -117,6 +125,24 @@ export default function Dashboard() {
           </div>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle>{modo === "ano" ? "Itens vendidos por mês e categoria" : "Itens vendidos por dia e categoria"}</CardTitle></CardHeader>
+        <div className="h-80 p-4">
+          {!d ? <Skeleton className="h-full w-full" /> : categorias.length === 0 ? <EmptyState compacto titulo="Sem itens vendidos no período" /> : (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={Object.values(itensAgrupados ?? {})} margin={{ left: 0, right: 8, top: 8 }}>
+                <CartesianGrid vertical={false} stroke="var(--color-line)" strokeDasharray="3 3" />
+                <XAxis dataKey="periodo" interval={modo === "mes" ? 4 : 0} tick={{ fill: "var(--color-muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "var(--color-muted)", fontSize: 12 }} axisLine={false} tickLine={false} allowDecimals />
+                <Tooltip cursor={{ fill: "var(--color-gold-soft)" }} contentStyle={{ background: "var(--color-bg-soft)", border: "1px solid var(--color-line)", borderRadius: 10, color: "var(--color-cream)" }} formatter={(v, name) => [Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 }), name]} />
+                <Legend />
+                {categorias.map((categoria, i) => <Bar key={categoria} dataKey={categoria} stackId="itens" fill={["var(--color-gold)", "#c8102e", "#557c61", "#596579", "#b47741"][i % 5]} radius={i === categorias.length - 1 ? [4, 4, 0, 0] : undefined} />)}
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Mais vendidos</CardTitle></CardHeader>

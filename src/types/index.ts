@@ -285,6 +285,7 @@ export interface ResumoDashboard {
   comandasFechadas: number;
   comandasAbertas: number;
   maisVendidos: { nome: string; quantidade: number; total: number }[];
+  itensPorPeriodoCategoria: { periodo: string; categoria: string; quantidade: number }[];
   porHora: { hora: string; total: number }[];
   porForma: { forma: FormaPagamento; total: number }[];
   pedidosDelivery: number;
