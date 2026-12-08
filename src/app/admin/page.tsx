@@ -19,8 +19,9 @@ import { getEstabelecimento } from "@/services/config.service";
 
 const hojeSP = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 const shiftDate = (date: string, days: number) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
-function intervalo(modo: "semana" | "mes" | "ano", referencia: string): [string, string] {
+function intervalo(modo: "dia" | "semana" | "mes" | "ano", referencia: string): [string, string] {
   const d = new Date(`${referencia}T00:00:00Z`);
+  if (modo === "dia") return [referencia, referencia];
   if (modo === "ano") return [`${referencia.slice(0, 4)}-01-01`, `${referencia.slice(0, 4)}-12-31`];
   if (modo === "mes") return [`${referencia.slice(0, 7)}-01`, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10)];
   const inicio = shiftDate(referencia, -((d.getUTCDay() + 6) % 7));
@@ -28,7 +29,7 @@ function intervalo(modo: "semana" | "mes" | "ano", referencia: string): [string,
 }
 
 export default function Dashboard() {
-  const [modo, setModo] = useState<"semana" | "mes" | "ano">("mes");
+  const [modo, setModo] = useState<"dia" | "semana" | "mes" | "ano">("mes");
   const [referencia, setReferencia] = useState(hojeSP());
   const [aba, setAba] = useState<"geral" | "delivery">("geral");
   const [de, ate] = intervalo(modo, referencia || hojeSP());
@@ -68,7 +69,7 @@ export default function Dashboard() {
           {deliveryAtivo && <button role="tab" aria-selected={aba === "delivery"} onClick={() => setAba("delivery")} className={`rounded-lg px-4 py-2 text-sm ${aba === "delivery" ? "bg-gold-soft font-semibold text-gold" : "text-muted"}`}>Delivery</button>}
         </div></div>
         <div className="grid w-full gap-3 sm:w-auto sm:grid-cols-3">
-          <Field label="Período"><Select value={modo} onChange={(e) => setModo(e.target.value as "semana" | "mes" | "ano")}><option value="semana">Semana</option><option value="mes">Mês</option><option value="ano">Ano</option></Select></Field>
+          <Field label="Período"><Select value={modo} onChange={(e) => setModo(e.target.value as "dia" | "semana" | "mes" | "ano")}><option value="dia">Dia</option><option value="semana">Semana</option><option value="mes">Mês</option><option value="ano">Ano</option></Select></Field>
           <Field label={modo === "ano" ? "Ano de referência" : "Data de referência"}><Input type={modo === "ano" ? "number" : "date"} min={modo === "ano" ? "2000" : undefined} max={modo === "ano" ? "2100" : undefined} value={modo === "ano" ? referencia.slice(0, 4) : referencia} onChange={(e) => setReferencia(modo === "ano" ? `${e.target.value || hojeSP().slice(0, 4)}-01-01` : e.target.value)} /></Field>
           <div className="self-end pb-2 text-xs text-muted">{de.split("-").reverse().join("/")} – {ate.split("-").reverse().join("/")}</div>
         </div>

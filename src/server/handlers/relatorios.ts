@@ -8,7 +8,7 @@ import { exigir, type Ctx } from "../comum";
 const TZ = "America/Sao_Paulo";
 
 /** Indicadores financeiros por período no fuso do estabelecimento. */
-export async function getResumoDashboard(ctx: Ctx, de?: string, ate?: string, agrupamento?: "semana" | "mes" | "ano"): Promise<ResumoDashboard> {
+export async function getResumoDashboard(ctx: Ctx, de?: string, ate?: string, agrupamento?: "dia" | "semana" | "mes" | "ano"): Promise<ResumoDashboard> {
   exigir(ctx, "admin");
   const data = (v?: string) => v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
   const inicio = data(de) ?? new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
