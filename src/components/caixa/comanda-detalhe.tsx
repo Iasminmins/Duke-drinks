@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Ban, Banknote, Pencil, Save, Undo2 } from "lucide-react";
+import { Ban, Banknote, Pencil, Printer, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
@@ -43,6 +43,7 @@ export function ComandaDetalhe({
   const router = useRouter();
   const qc = useQueryClient();
   const [pagar, setPagar] = useState(false);
+  const [imprimir, setImprimir] = useState(0);
   const [fecharDesconto, setFecharDesconto] = useState(false);
   const [estornar, setEstornar] = useState<Pagamento | null>(null);
   const [cancelar, setCancelar] = useState(false);
@@ -143,7 +144,12 @@ export function ComandaDetalhe({
             {comanda.fechadaEm && ` · fechada ${formatHora(comanda.fechadaEm)}`}
           </p>
         </div>
-        <div className="ml-auto"><StatusBadge tipo="comanda" status={comanda.status} /></div>
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setImprimir((n) => n + 1)}>
+            <Printer className="h-4 w-4" /> <span className="hidden sm:inline">Imprimir</span>
+          </Button>
+          <StatusBadge tipo="comanda" status={comanda.status} />
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 lg:px-6">
@@ -342,6 +348,13 @@ export function ComandaDetalhe({
         </Field>
       </Dialog>
       <EstornoDialog pagamento={estornar} onClose={() => setEstornar(null)} />
+      {imprimir > 0 && <iframe
+        key={imprimir}
+        title={`Imprimir resumo da comanda ${comanda.numero}`}
+        src={`/imprimir/resumo-comanda/${comanda.numero}?solicitar-impressao=${imprimir}`}
+        className="fixed left-[-10000px] top-0 h-px w-px border-0"
+        aria-hidden="true"
+      />}
       <ConfirmDialog
         open={cancelar}
         onClose={() => setCancelar(false)}
