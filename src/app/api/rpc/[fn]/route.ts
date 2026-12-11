@@ -5,7 +5,7 @@ import { comTenant, um } from "@/server/db";
 import { SemSessao, type Ctx } from "@/server/comum";
 import { LIBERADAS_SEM_ASSINATURA, REGISTRO, REGISTRO_PLATAFORMA } from "@/server/registry";
 import { COOKIE, COOKIE_PLATAFORMA, DURACAO_MS, criarToken, lerToken } from "@/server/sessao";
-import { situacao, tenantDoHost, tenantPorId, tenantPorTokenCartao, tenantPorTokenComanda } from "@/server/tenant";
+import { situacao, tenantDoHost, tenantPorId, tenantPorSlug, tenantPorTokenCartao, tenantPorTokenComanda } from "@/server/tenant";
 import { rpcUsaTokenCartaoPublico, rpcUsaTokenPublico, tokenCartaoPublico, tokenComandaPublica } from "@/lib/host";
 import { AsaasError } from "@/server/asaas";
 
@@ -51,6 +51,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ fn:
   // O endereço vale em subdomínios; no domínio central, a sessão assinada escolhe o tenant.
   const { plataforma, tenant: hostTenant } = await tenantDoHost(host);
   let tenant = hostTenant;
+  // Consulta pública do cardápio: o slug no caminho permite abrir o tenant correto
+  // no domínio principal sem depender de cookie ou de subdomínio wildcard.
+  const slugCardapio = fn === "getCardapio" ? req.nextUrl.searchParams.get("loja") : null;
+  if (plataforma && slugCardapio) {
+    tenant = await tenantPorSlug(slugCardapio);
+    if (!tenant) return erro(404, "Estabelecimento não encontrado", "NAO_ENCONTRADO");
+  }
   // Links públicos de comanda carregam o token no próprio caminho visto pelo cliente.
   // No domínio central não existe subdomínio para inferir a loja, então a selecionamos pelo token,
   // somente para RPCs públicas que ainda validam o token antes de expor ou alterar a comanda.

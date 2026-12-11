@@ -13,6 +13,10 @@ export function getCardapio(): Promise<Cardapio> {
   return rpc("getCardapio");
 }
 
+export function getCardapioPorSlug(tenantSlug: string): Promise<Cardapio> {
+  return rpc("getCardapio", tenantSlug);
+}
+
 /** cardápio completo para o admin */
 export function getCardapioAdmin(): Promise<Cardapio> {
   return rpc("getCardapioAdmin");

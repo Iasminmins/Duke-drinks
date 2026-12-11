@@ -23,7 +23,10 @@ export async function rpc<T>(nome: string, ...args: unknown[]): Promise<T> {
     const tokenCartao = typeof window !== "undefined" && rpcUsaTokenCartaoPublico(nome)
       ? tokenCartaoPublico(window.location.pathname)
       : null;
-    const query = tokenComanda
+    const tenantSlug = nome === "getCardapio" && typeof args[0] === "string" ? args[0] : null;
+    const query = tenantSlug
+      ? `?loja=${encodeURIComponent(tenantSlug)}`
+      : tokenComanda
       ? `?comanda=${encodeURIComponent(tokenComanda)}`
       : tokenCartao ? `?cartao=${encodeURIComponent(tokenCartao)}` : "";
     res = await fetch(`/api/rpc/${nome}${query}`, {

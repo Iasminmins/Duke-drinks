@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { resolverHost } from "@/lib/host";
+import { resolverHost, slugReservado } from "@/lib/host";
 import { COOKIE, lerToken } from "./sessao";
 import { comTenant, poolPlataforma, um } from "./db";
 
@@ -108,6 +108,20 @@ export async function tenantPorTokenCartao(token: string): Promise<Tenant | null
 
 export async function marcaPorTokenPublico(token: string, origem: "comanda" | "cartao"): Promise<Marca | null> {
   const tenant = origem === "comanda" ? await tenantPorTokenComanda(token) : await tenantPorTokenCartao(token);
+  if (!tenant) return null;
+  const estabelecimento = await comTenant(tenant.id, () =>
+    um<{ nome: string; logoUrl: string | null; cor: string; endereco: string }>(
+      `select nome, logo_url as "logoUrl", cor_primaria as cor, endereco from estabelecimento limit 1`,
+    ),
+  );
+  return estabelecimento ? { slug: tenant.slug, tipo: tenant.tipo, ...estabelecimento } : null;
+}
+
+/** Resolve a marca para uma página pública de consulta identificada pelo slug da loja. */
+export async function marcaPorSlugPublico(slug: string): Promise<Marca | null> {
+  const s = slug.trim().toLowerCase();
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s) || slugReservado(s)) return null;
+  const tenant = await tenantPorSlug(s);
   if (!tenant) return null;
   const estabelecimento = await comTenant(tenant.id, () =>
     um<{ nome: string; logoUrl: string | null; cor: string; endereco: string }>(

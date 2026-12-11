@@ -8,10 +8,13 @@ import { useTema } from "@/components/brand/temas";
 import { CardapioSomenteVisualizar } from "@/components/cliente/cardapio-somente-visualizar";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Skeleton, SkeletonLista } from "@/components/ui/skeleton";
-import { getCardapio } from "@/services/cardapio.service";
+import { getCardapio, getCardapioPorSlug } from "@/services/cardapio.service";
 
-export function CardapioMesa({ numero }: { numero: number }) {
-  const cardapioQ = useQuery({ queryKey: ["cardapio"], queryFn: getCardapio });
+export function CardapioMesa({ numero, slug }: { numero: number; slug?: string }) {
+  const cardapioQ = useQuery({
+    queryKey: ["cardapio-mesa", slug ?? null],
+    queryFn: () => (slug ? getCardapioPorSlug(slug) : getCardapio()),
+  });
   const marca = useMarca();
   const tema = useTema();
   const cardapio = cardapioQ.data;

@@ -8,7 +8,6 @@ import { ArrowLeft, Printer } from "lucide-react";
 import { useMarca } from "@/components/brand/marca";
 import { RoleGuard } from "@/components/layout/role-guard";
 import { EmptyState } from "@/components/ui/empty-state";
-import { urlDoTenant } from "@/lib/host";
 import { listarMesas } from "@/services/mesas.service";
 
 export function ImprimirMesas({ numero, filtroInvalido }: { numero: number | null; filtroInvalido: boolean }) {
@@ -17,7 +16,7 @@ export function ImprimirMesas({ numero, filtroInvalido }: { numero: number | nul
   const [origem, setOrigem] = useState("");
 
   useEffect(() => {
-    if (marca?.slug) setOrigem(urlDoTenant(marca.slug));
+    if (marca?.slug) setOrigem(window.location.origin);
   }, [marca?.slug]);
 
   const mesas = useMemo(
@@ -66,7 +65,7 @@ export function ImprimirMesas({ numero, filtroInvalido }: { numero: number | nul
               <p className="font-display text-[13mm] leading-none">Mesa {mesa.numero}</p>
               <div className="mt-[2mm] bg-white p-[1mm]">
                 <QRCodeSVG
-                  value={`${origem}/mesa/${mesa.numero}`}
+                  value={`${origem}/loja/${encodeURIComponent(marca!.slug)}/mesa/${mesa.numero}`}
                   size={142}
                   level="M"
                   marginSize={1}
