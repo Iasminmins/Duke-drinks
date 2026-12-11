@@ -1,11 +1,91 @@
 import "server-only";
 import { FORMAS } from "@/lib/labels";
 import { round2 } from "@/lib/utils";
-import type { FormaPagamento, ResumoDashboard } from "@/types";
+import type { FormaPagamento, ResumoDashboard, ResumoDrinks } from "@/types";
 import { query, um } from "../db";
 import { exigir, type Ctx } from "../comum";
 
 const TZ = "America/Sao_Paulo";
+
+/** Quantidade e valor vendidos na categoria Drinks, por produto e período selecionado. */
+export async function getResumoDrinks(ctx: Ctx, de?: string, ate?: string, agrupamento?: "dia" | "semana" | "mes" | "ano"): Promise<ResumoDrinks> {
+  exigir(ctx, "admin");
+  const data = (v?: string) => v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  const inicio = data(de) ?? new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
+  const fim = data(ate) ?? inicio;
+  const mensal = agrupamento === "ano";
+  const categoria = await um<{ disponivel: boolean }>(
+    `select exists(select 1 from categorias where lower(btrim(nome)) = 'drinks') as disponivel`,
+  );
+
+  if (!categoria?.disponivel) {
+    return { categoriaDisponivel: false, totalQuantidade: 0, totalFaturamento: 0, porProduto: [], porPeriodo: [] };
+  }
+
+  const vendidos = await query<{ nome: string; quantidade: number; faturamento: number }>(
+    `select nome, sum(quantidade)::numeric as quantidade, sum(faturamento)::numeric(12,2) as faturamento
+       from (
+         select i.produto_id as chave, i.nome, i.quantidade::numeric as quantidade,
+                (i.preco_unitario * i.quantidade)::numeric as faturamento
+           from itens_pedido i
+           join pedidos p on p.id = i.pedido_id
+           join comandas c on c.id = p.comanda_id
+           join produtos pr on pr.id = i.produto_id
+           join categorias cat on cat.id = pr.categoria_id
+          where c.status = 'fechada'
+            and (c.fechada_em at time zone 'America/Sao_Paulo')::date between $1::date and $2::date
+            and i.status <> 'cancelado' and lower(btrim(cat.nome)) = 'drinks'
+         union all
+         select i.produto_id as chave, i.nome, i.quantidade::numeric as quantidade, i.total::numeric as faturamento
+           from itens_venda_balcao i
+           join vendas_balcao v on v.id = i.venda_id
+           join produtos pr on pr.id = i.produto_id
+           join categorias cat on cat.id = pr.categoria_id
+          where v.status = 'concluida'
+            and (v.criado_em at time zone 'America/Sao_Paulo')::date between $1::date and $2::date
+            and lower(btrim(cat.nome)) = 'drinks'
+       ) itens
+      group by chave, nome
+      order by sum(quantidade) desc, nome`,
+    [inicio, fim],
+  );
+
+  const porPeriodo = await query<{ periodo: string; quantidade: number }>(
+    `select periodo, sum(quantidade)::numeric as quantidade from (
+       select case when $3 then to_char(c.fechada_em at time zone 'America/Sao_Paulo', 'MM/YYYY')
+                   else to_char((c.fechada_em at time zone 'America/Sao_Paulo')::date, 'DD/MM') end as periodo,
+              i.quantidade::numeric as quantidade, c.fechada_em as ocorrido_em
+         from itens_pedido i
+         join pedidos p on p.id = i.pedido_id
+         join comandas c on c.id = p.comanda_id
+         join produtos pr on pr.id = i.produto_id
+         join categorias cat on cat.id = pr.categoria_id
+        where c.status = 'fechada'
+          and (c.fechada_em at time zone 'America/Sao_Paulo')::date between $1::date and $2::date
+          and i.status <> 'cancelado' and lower(btrim(cat.nome)) = 'drinks'
+       union all
+       select case when $3 then to_char(v.criado_em at time zone 'America/Sao_Paulo', 'MM/YYYY')
+                   else to_char((v.criado_em at time zone 'America/Sao_Paulo')::date, 'DD/MM') end as periodo,
+              i.quantidade::numeric as quantidade, v.criado_em as ocorrido_em
+         from itens_venda_balcao i
+         join vendas_balcao v on v.id = i.venda_id
+         join produtos pr on pr.id = i.produto_id
+         join categorias cat on cat.id = pr.categoria_id
+        where v.status = 'concluida'
+          and (v.criado_em at time zone 'America/Sao_Paulo')::date between $1::date and $2::date
+          and lower(btrim(cat.nome)) = 'drinks'
+     ) itens group by periodo order by min(ocorrido_em)`,
+    [inicio, fim, mensal],
+  );
+
+  return {
+    categoriaDisponivel: true,
+    totalQuantidade: vendidos.reduce((s, item) => s + Number(item.quantidade), 0),
+    totalFaturamento: round2(vendidos.reduce((s, item) => s + Number(item.faturamento), 0)),
+    porProduto: vendidos.map((item) => ({ nome: item.nome, quantidade: Number(item.quantidade), faturamento: round2(Number(item.faturamento)) })),
+    porPeriodo: porPeriodo.map((item) => ({ periodo: item.periodo, quantidade: Number(item.quantidade) })),
+  };
+}
 
 /** Indicadores financeiros por período no fuso do estabelecimento. */
 export async function getResumoDashboard(ctx: Ctx, de?: string, ate?: string, agrupamento?: "dia" | "semana" | "mes" | "ano"): Promise<ResumoDashboard> {

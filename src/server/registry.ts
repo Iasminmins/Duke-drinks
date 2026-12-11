@@ -116,6 +116,7 @@ export const REGISTRO: Record<string, H> = {
   movimentarEstoque: balcao.movimentarEstoque,
   // relatórios
   getResumoDashboard: relatorios.getResumoDashboard,
+  getResumoDrinks: relatorios.getResumoDrinks,
   // assinatura do negócio
   getAssinatura: acesso.getAssinatura,
   iniciarAssinatura: cobranca.iniciarAssinatura,

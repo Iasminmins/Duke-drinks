@@ -291,3 +291,11 @@ export interface ResumoDashboard {
   pedidosDelivery: number;
   faturamentoDelivery: number;
 }
+
+export interface ResumoDrinks {
+  categoriaDisponivel: boolean;
+  totalQuantidade: number;
+  totalFaturamento: number;
+  porProduto: { nome: string; quantidade: number; faturamento: number }[];
+  porPeriodo: { periodo: string; quantidade: number }[];
+}
