@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Pencil, Plus, QrCode, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -49,6 +50,7 @@ export default function MesasAdmin() {
         descricao={`${ativas.length} mesas ativas. A mesa é opcional: o garçom pode informá-la ao abrir a comanda, mas o pedido é sempre da comanda.`}
         acoes={
           <>
+            {ativas.length > 0 && <Link href="/imprimir/mesas" className="inline-flex h-11 items-center justify-center gap-2 rounded-[10px] border border-line bg-surface px-4 text-sm font-semibold text-cream hover:bg-surface-2"><QrCode className="h-4 w-4" /> Imprimir QRs</Link>}
             <Button onClick={() => setForm({ numero: (Math.max(0, ...ativas.map((m) => m.numero)) || 0) + 1, lugares: 4, ativa: true })}>
               <Plus className="h-4 w-4" /> Nova mesa
             </Button>
@@ -65,6 +67,9 @@ export default function MesasAdmin() {
               <span className="flex items-center gap-1 text-xs text-muted"><Users className="h-3.5 w-3.5" />{m.lugares}</span>
             </div>
             <div className="mt-3 flex w-full justify-center gap-1">
+              <Link href={`/imprimir/mesas?mesa=${m.numero}`} target="_blank" rel="noreferrer" aria-label={`Ver e imprimir QR da mesa ${m.numero}`} title="Ver e imprimir QR" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-cream hover:bg-surface-2">
+                <QrCode className="h-4 w-4" />
+              </Link>
               <Button size="icon-sm" variant="ghost" aria-label={`Editar mesa ${m.numero}`} onClick={() => setForm({ ...m })}>
                 <Pencil className="h-4 w-4" />
               </Button>
